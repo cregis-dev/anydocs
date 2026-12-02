@@ -8,7 +8,7 @@ import type { OpenApiNavGroup } from '@anydocs/core';
 
 import { MethodBadge } from '@/components/docs/openapi/method-badge';
 import { cn } from '@/lib/utils';
-import type { DocsLang } from '@/lib/docs/types';
+import { pickLocalizedText, type DocsLang } from '@/lib/docs/types';
 
 function normalize(path: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
@@ -37,14 +37,17 @@ export function ReferenceNav({
     'text-[color:var(--docs-sidebar-link-subtle,var(--fd-muted-foreground))] hover:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))] hover:text-[color:var(--docs-sidebar-link,var(--fd-foreground))]';
 
   return (
-    <nav aria-label={lang === 'zh' ? 'API 导航' : 'API navigation'} className="space-y-4 text-sm">
+    <nav
+      aria-label={pickLocalizedText(lang, { zh: 'API 导航', zhHant: 'API 導航', en: 'API navigation' })}
+      className="space-y-4 text-sm"
+    >
       <Link
         href={`/${lang}/reference`}
         prefetch={false}
         className="inline-flex items-center gap-1 text-[12px] font-medium text-fd-muted-foreground transition hover:text-fd-foreground"
       >
         <span aria-hidden>←</span>
-        {lang === 'zh' ? '所有 API' : 'All APIs'}
+        {pickLocalizedText(lang, { zh: '所有 API', zhHant: '所有 API', en: 'All APIs' })}
       </Link>
 
       <Link

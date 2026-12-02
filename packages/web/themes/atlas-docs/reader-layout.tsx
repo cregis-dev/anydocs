@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { DocsThemeReaderLayoutProps } from "@/lib/themes/types";
+import { pickLocalizedText } from "@/lib/docs/types";
 import { cn } from "@/lib/utils";
 import {
   buildTopNavHref,
@@ -61,11 +62,13 @@ function getAtlasDocsThemeStyle(
   return style;
 }
 
-const LANGUAGE_META: Record<string, { label: string }> = {
-  en: { label: "English" },
-  es: { label: "Español" },
-  fr: { label: "Français" },
-  zh: { label: "简体中文" },
+const LANGUAGE_META: Record<string, { label: string; shortLabel?: string }> = {
+  en: { label: "English", shortLabel: "EN" },
+  es: { label: "Español", shortLabel: "ES" },
+  fr: { label: "Français", shortLabel: "FR" },
+  zh: { label: "简体中文", shortLabel: "ZH" },
+  "zh-Hans": { label: "简体中文", shortLabel: "简中" },
+  "zh-Hant": { label: "繁體中文", shortLabel: "繁中" },
 };
 
 const subscribeToHydration = () => () => {};
@@ -85,7 +88,7 @@ function getLanguageLabel(language: string) {
 }
 
 function getLanguageShortLabel(language: string) {
-  return language.toUpperCase();
+  return LANGUAGE_META[language]?.shortLabel ?? language.toUpperCase();
 }
 
 type TopNavLinkEntry = {
@@ -138,6 +141,11 @@ export function AtlasDocsReaderLayout({
     projectName?.trim() ??
     (!logoSrc ? "Atlas Docs" : "");
   const themeStyle = getAtlasDocsThemeStyle(siteTheme);
+  const switchLanguageLabel = pickLocalizedText(lang, {
+    zh: "切换语言",
+    zhHant: "切換語言",
+    en: "Switch language",
+  });
   const showLanguageSwitcher = availableLanguages.length > 1;
   const alternateLanguages = availableLanguages.filter(
     (language) => language !== lang,
@@ -362,8 +370,8 @@ export function AtlasDocsReaderLayout({
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      aria-label={lang === "zh" ? "切换语言" : "Switch language"}
-                      title={lang === "zh" ? "切换语言" : "Switch language"}
+                      aria-label={switchLanguageLabel}
+                      title={switchLanguageLabel}
                       className="inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-2 rounded-xl border border-[color:var(--docs-divider,var(--fd-border))] bg-white px-3 text-[13px] font-medium text-[color:var(--atlas-top-nav-link)] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--atlas-primary,var(--fd-ring))] data-[state=open]:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))]"
                     >
                       <Globe2 className="size-4" aria-hidden />
@@ -377,16 +385,14 @@ export function AtlasDocsReaderLayout({
                     className="min-w-[9.5rem]"
                   >
                     {alternateLanguages.map((language) => (
-                      <DropdownMenuItem key={language} asChild>
-                        <Link
-                          href={buildLanguageHref(
-                            pathname,
-                            lang,
-                            language as typeof lang,
-                          )}
-                        >
-                          {getLanguageLabel(language)}
-                        </Link>
+                      <DropdownMenuItem
+                        key={language}
+                        onSelect={() => {
+                          void buildLanguageHref(pathname, lang, language, searchIndexHref, fetch, activePageId)
+                            .then((href) => router.push(href));
+                        }}
+                      >
+                        {getLanguageLabel(language)}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -395,8 +401,8 @@ export function AtlasDocsReaderLayout({
                 <button
                   type="button"
                   aria-disabled="true"
-                  aria-label={lang === "zh" ? "切换语言" : "Switch language"}
-                  title={lang === "zh" ? "切换语言" : "Switch language"}
+                  aria-label={switchLanguageLabel}
+                  title={switchLanguageLabel}
                   className="inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-2 rounded-xl border border-[color:var(--docs-divider,var(--fd-border))] bg-white px-3 text-[13px] font-medium text-[color:var(--atlas-top-nav-link)] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition"
                 >
                   <Globe2 className="size-4" aria-hidden />
@@ -449,12 +455,8 @@ export function AtlasDocsReaderLayout({
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          aria-label={
-                            lang === "zh" ? "切换语言" : "Switch language"
-                          }
-                          title={
-                            lang === "zh" ? "切换语言" : "Switch language"
-                          }
+                          aria-label={switchLanguageLabel}
+                          title={switchLanguageLabel}
                           className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--docs-divider,var(--fd-border))] bg-white px-3 text-[13px] font-medium text-[color:var(--atlas-top-nav-link)] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--atlas-primary,var(--fd-ring))] data-[state=open]:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))]"
                         >
                           <Globe2 className="size-4" aria-hidden />
@@ -473,16 +475,14 @@ export function AtlasDocsReaderLayout({
                         className="min-w-44"
                       >
                         {alternateLanguages.map((language) => (
-                          <DropdownMenuItem key={language} asChild>
-                            <Link
-                              href={buildLanguageHref(
-                                pathname,
-                                lang,
-                                language as typeof lang,
-                              )}
-                            >
-                              {getLanguageLabel(language)}
-                            </Link>
+                          <DropdownMenuItem
+                            key={language}
+                            onSelect={() => {
+                              void buildLanguageHref(pathname, lang, language, searchIndexHref, fetch, activePageId)
+                                .then((href) => router.push(href));
+                            }}
+                          >
+                            {getLanguageLabel(language)}
                           </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>

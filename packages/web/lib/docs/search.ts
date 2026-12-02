@@ -1,6 +1,6 @@
 import MiniSearch, { type AsPlainObject, type Options, type SearchResult } from 'minisearch';
 
-import type { DocsLang } from './types.ts';
+import { isChineseDocsLang, type DocsLang } from './types.ts';
 
 export type ReaderSearchDoc = {
   id: string;
@@ -224,7 +224,7 @@ function createReaderSearchRuntimeConfig(
   lang: DocsLang,
   artifactConfig?: ReaderSearchIndexV2['search'],
 ): ReaderSearchRuntimeConfig {
-  const isZh = lang === 'zh';
+  const isZh = isChineseDocsLang(lang);
   const tokenizerId = artifactConfig?.tokenizerId ?? (isZh ? 'cjk-bigram-v1' : 'latin-v1');
   const tokenize = tokenizerId === 'cjk-bigram-v1' ? tokenizeCjkSearchText : tokenizeLatinSearchText;
 

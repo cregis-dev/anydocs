@@ -21,33 +21,12 @@ const LANGUAGE_META: Record<string, { label: string }> = {
   es: { label: 'Español' },
   fr: { label: 'Français' },
   zh: { label: '简体中文' },
+  'zh-Hans': { label: '简体中文' },
+  'zh-Hant': { label: '繁體中文' },
 };
 
 function getLanguageMeta(language: DocsLang) {
   return LANGUAGE_META[language] ?? { label: language.toUpperCase() };
-}
-
-const REFERENCE_ROUTE_SLUGS: Record<string, string> = {
-  "payment-engine-api": "payment-engine-api",
-  "waas-api": "waas-api",
-};
-
-function getApiSourceRouteSlug(sourceId: string) {
-  const baseId = sourceId.endsWith("-en") ? sourceId.slice(0, -3) : sourceId;
-  return REFERENCE_ROUTE_SLUGS[baseId] ?? baseId;
-}
-
-function buildReferenceLanguageHref(pathname: string, nextLang: DocsLang) {
-  const normalized = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  const match = normalized.match(/^\/(?:zh|en)\/reference\/([^/]+)$/);
-  if (!match) {
-    return null;
-  }
-
-  const sourceId = match[1]!;
-  const routeSlug = getApiSourceRouteSlug(sourceId);
-
-  return routeSlug ? `/${nextLang}/reference/${routeSlug}/` : null;
 }
 
 function normalizeRoutePath(pathname: string) {
@@ -620,12 +599,8 @@ export function DocsSidebar({
                   if (nextLang === lang) {
                     return;
                   }
-                  const referenceHref = buildReferenceLanguageHref(pathname, nextLang);
-                  if (referenceHref) {
-                    router.push(referenceHref);
-                    return;
-                  }
-                  void resolveReaderLanguageHref(pathname, lang, nextLang, searchIndexHref).then((href) => router.push(href));
+                  void resolveReaderLanguageHref(pathname, lang, nextLang, searchIndexHref, fetch, activePageId)
+                    .then((href) => router.push(href));
                 }}
               >
                 <SelectTrigger

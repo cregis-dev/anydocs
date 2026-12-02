@@ -13,6 +13,7 @@
 
 ## Implementation Artifacts
 
+- [implementation-artifacts/multilang-pr-draft.md](implementation-artifacts/multilang-pr-draft.md): 简繁体语言支持的 PR 标题、说明与验证材料
 - [implementation-artifacts/sprint-status.yaml](implementation-artifacts/sprint-status.yaml): Sprint 状态
 - [implementation-artifacts/1-1-canonical-project-configuration-and-workspace-contract.md](implementation-artifacts/1-1-canonical-project-configuration-and-workspace-contract.md): Story 1.1
 - [implementation-artifacts/4-4-support-repeatable-iteration-and-watch-friendly-workflow-execution.md](implementation-artifacts/4-4-support-repeatable-iteration-and-watch-friendly-workflow-execution.md): Story 4.4
@@ -27,4 +28,6 @@
 
 ## Test Artifacts
 
+- [test-artifacts/multilang-readiness-2026-12-02.md](test-artifacts/multilang-readiness-2026-12-02.md): 简繁体支持收尾修复、最新回归结果与上线边界
+- [test-artifacts/multilang-readiness-2026-12-01.md](test-artifacts/multilang-readiness-2026-12-01.md): 简繁体支持的本地验收结果、截图与上线边界
 - [test-artifacts/automation-summary.md](test-artifacts/automation-summary.md): 自动化测试总结

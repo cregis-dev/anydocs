@@ -1,5 +1,6 @@
 import MiniSearch, { type AsPlainObject } from 'minisearch';
 
+import { isChineseDocsLang } from '../types/docs.ts';
 import type { DocsLanguage } from '../types/project.ts';
 
 export const READER_SEARCH_ARTIFACT_VERSION = 2 as const;
@@ -200,21 +201,22 @@ export function tokenizeCjkSearchText(value: string): string[] {
 }
 
 export function tokenizeReaderSearchText(language: DocsLanguage, value: string): string[] {
-  return language === 'zh' ? tokenizeCjkSearchText(value) : tokenizeLatinSearchText(value);
+  return isChineseDocsLang(language) ? tokenizeCjkSearchText(value) : tokenizeLatinSearchText(value);
 }
 
 export function createReaderSearchRuntimeConfig(language: DocsLanguage): ReaderSearchRuntimeConfig {
-  const tokenizerId: ReaderSearchTokenizerId = language === 'zh' ? 'cjk-bigram-v1' : 'latin-v1';
+  const isChinese = isChineseDocsLang(language);
+  const tokenizerId: ReaderSearchTokenizerId = isChinese ? 'cjk-bigram-v1' : 'latin-v1';
   const tokenize = (text: string) => tokenizeReaderSearchText(language, text);
   const strict: ReaderSearchQueryOptions = {
     combineWith: 'AND',
     prefix: true,
-    fuzzy: language === 'zh' ? false : 0.15,
+    fuzzy: isChinese ? false : 0.15,
   };
   const fallback: ReaderSearchQueryOptions = {
     combineWith: 'OR',
     prefix: true,
-    fuzzy: language === 'zh' ? false : 0.15,
+    fuzzy: isChinese ? false : 0.15,
   };
 
   return {

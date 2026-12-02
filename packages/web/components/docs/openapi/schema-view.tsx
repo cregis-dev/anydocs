@@ -2,6 +2,7 @@ import type { ResolvedSchema } from '@anydocs/core';
 import { ChevronRight } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { pickLocalizedText } from '@/lib/docs/types';
 import { InlineMarkdown } from '@/components/docs/openapi/inline-markdown';
 import {
   formatSchemaDescription,
@@ -63,7 +64,7 @@ function isFriendlyCallbackUnion(schema: ResolvedSchema): boolean {
 }
 
 function callbackUnionLabel(lang: SchemaLabelLang | undefined): string {
-  return lang === 'zh' ? '回调数据对象' : 'Callback data object';
+  return pickLocalizedText(lang, { zh: '回调数据对象', zhHant: '回調資料物件', en: 'Callback data object' });
 }
 
 function schemaTypePillLabel(schema: ResolvedSchema | undefined, lang?: SchemaLabelLang): string | null {
@@ -123,7 +124,11 @@ function Constraints({ schema }: { schema: ResolvedSchema }) {
 }
 
 function optionLabel(index: number, lang: SchemaLabelLang | undefined): string {
-  return lang === 'zh' ? `选项 ${index + 1}` : `Option ${index + 1}`;
+  return pickLocalizedText(lang, {
+    zh: `选项 ${index + 1}`,
+    zhHant: `選項 ${index + 1}`,
+    en: `Option ${index + 1}`,
+  });
 }
 
 function ExpandIndicator({ className }: { className?: string }) {
@@ -176,7 +181,7 @@ function StructuredContentSchema({
   return (
     <div className="mt-2 rounded-md border border-[color:var(--fd-border)] bg-[color:var(--fd-muted,rgba(0,0,0,0.03))] p-2.5">
       <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[12px] font-medium text-fd-muted-foreground">
-        <span>{lang === 'zh' ? 'JSON 内部字段' : 'JSON fields'}</span>
+        <span>{pickLocalizedText(lang, { zh: 'JSON 内部字段', zhHant: 'JSON 內部欄位', en: 'JSON fields' })}</span>
         {schema.contentMediaType ? <code className="font-mono text-[11px]">{schema.contentMediaType}</code> : null}
       </div>
       <SchemaView schema={schema.contentSchema} schemas={schemas} visited={visited} showRequired={showRequired} lang={lang} />
@@ -363,7 +368,7 @@ export function SchemaView({
     return (
       <div className="space-y-1.5">
         <p className="text-[12px] text-fd-muted-foreground">
-          {lang === 'zh' ? '数组元素' : 'Array items'}
+          {pickLocalizedText(lang, { zh: '数组元素', zhHant: '陣列元素', en: 'Array items' })}
           {shouldShowTypePill(target.items, lang) ? (
             <>
               {' · '}
@@ -379,13 +384,17 @@ export function SchemaView({
   // 组合类型
   if (target.composition && (target.composition.kind === 'oneOf' || target.composition.kind === 'anyOf')) {
     const label =
-      lang === 'zh'
-        ? target.composition.kind === 'oneOf'
-          ? '按事件类型匹配其一'
-          : '按事件类型匹配任意'
-        : target.composition.kind === 'oneOf'
-          ? 'Match one event payload shape'
-          : 'Match any event payload shape';
+      target.composition.kind === 'oneOf'
+        ? pickLocalizedText(lang, {
+            zh: '按事件类型匹配其一',
+            zhHant: '按事件類型匹配其一',
+            en: 'Match one event payload shape',
+          })
+        : pickLocalizedText(lang, {
+            zh: '按事件类型匹配任意',
+            zhHant: '按事件類型匹配任意',
+            en: 'Match any event payload shape',
+          });
     return (
       <div className="space-y-2">
         <p className="text-[12px] font-medium text-fd-muted-foreground">{label}</p>

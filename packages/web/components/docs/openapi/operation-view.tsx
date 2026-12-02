@@ -7,7 +7,7 @@ import { ParamTable } from '@/components/docs/openapi/param-table';
 import { SchemaView } from '@/components/docs/openapi/schema-view';
 import { formatExampleValue } from '@/components/docs/openapi/schema-format';
 import { synthesizeExample } from '@/components/docs/openapi/schema-example';
-import type { DocsLang } from '@/lib/docs/types';
+import { pickLocalizedText, type DocsLang } from '@/lib/docs/types';
 
 type SchemaDict = Record<string, ResolvedSchema>;
 type ExampleItem = { label: string; value: unknown };
@@ -129,22 +129,18 @@ export function OperationView({
   const showColumns = hasExamples || showTryIt;
   const hasRequestContent = operation.parameters.length > 0 || Boolean(operation.requestBody);
   const requestBodyTitle = isWebhook
-    ? lang === 'zh'
-      ? '回调载荷'
-      : 'Callback Payload'
-    : lang === 'zh'
-      ? '请求体'
-      : 'Request Body';
+    ? pickLocalizedText(lang, { zh: '回调载荷', zhHant: '回調載荷', en: 'Callback Payload' })
+    : pickLocalizedText(lang, { zh: '请求体', zhHant: '請求體', en: 'Request Body' });
 
   const main = (
     <div className="min-w-0 space-y-8 xl:flex-1">
       {operation.description ? <InlineMarkdown>{operation.description}</InlineMarkdown> : null}
 
       {hasRequestContent ? (
-        <Section title={lang === 'zh' ? '请求' : 'Request'}>
-          <ParamTable title={lang === 'zh' ? '路径参数' : 'Path'} params={pathParams} />
-          <ParamTable title={lang === 'zh' ? '查询参数' : 'Query'} params={queryParams} />
-          <ParamTable title={lang === 'zh' ? '请求头' : 'Headers'} params={headerParams} />
+        <Section title={pickLocalizedText(lang, { zh: '请求', zhHant: '請求', en: 'Request' })}>
+          <ParamTable title={pickLocalizedText(lang, { zh: '路径参数', zhHant: '路徑參數', en: 'Path' })} params={pathParams} />
+          <ParamTable title={pickLocalizedText(lang, { zh: '查询参数', zhHant: '查詢參數', en: 'Query' })} params={queryParams} />
+          <ParamTable title={pickLocalizedText(lang, { zh: '请求头', zhHant: '請求標頭', en: 'Headers' })} params={headerParams} />
           {operation.requestBody ? (
             <RequestSubsection title={requestBodyTitle}>
               {operation.requestBody.required && !isWebhook ? (
@@ -160,7 +156,7 @@ export function OperationView({
       ) : null}
 
       {operation.responses.length > 0 ? (
-        <Section title={lang === 'zh' ? '响应' : 'Responses'}>
+        <Section title={pickLocalizedText(lang, { zh: '响应', zhHant: '回應', en: 'Responses' })}>
           <div className="space-y-4">
             {operation.responses.map((response) => (
               <div key={response.status} className="space-y-2">
@@ -190,8 +186,8 @@ export function OperationView({
           auth={tryIt?.auth ?? { type: 'none' }}
         />
       ) : null}
-      <ExampleCard title={lang === 'zh' ? '请求示例' : 'Request example'} items={requestExamples} />
-      <ExampleCard title={lang === 'zh' ? '响应示例' : 'Response example'} items={responseExamples} />
+      <ExampleCard title={pickLocalizedText(lang, { zh: '请求示例', zhHant: '請求範例', en: 'Request example' })} items={requestExamples} />
+      <ExampleCard title={pickLocalizedText(lang, { zh: '响应示例', zhHant: '回應範例', en: 'Response example' })} items={responseExamples} />
     </aside>
   ) : null;
 
@@ -216,9 +212,11 @@ export function OperationView({
         <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-fd-foreground">{operation.summary}</h1>
         {isWebhook ? (
           <p className="text-[13px] text-fd-muted-foreground">
-            {lang === 'zh'
-              ? '由服务端主动推送的回调通知，需在你的服务实现接收端点。'
-              : 'A server-initiated callback. Implement a receiving endpoint in your service.'}
+            {pickLocalizedText(lang, {
+              zh: '由服务端主动推送的回调通知，需在你的服务实现接收端点。',
+              zhHant: '由服務端主動推送的回調通知，需在你的服務實作接收端點。',
+              en: 'A server-initiated callback. Implement a receiving endpoint in your service.',
+            })}
           </p>
         ) : null}
       </header>

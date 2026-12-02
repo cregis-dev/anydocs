@@ -69,8 +69,8 @@ export function printCommandHelp(command: string): boolean {
         'Options:',
         '  --project-id <id>     Custom project id',
         '  --name <name>         Custom project name',
-        '  --default-language    Default language ("en" or "zh")',
-        '  --languages <list>    Comma-separated enabled languages, e.g. en,zh',
+        '  --default-language    Default language (e.g. "en", "zh", "zh-Hans", "zh-Hant")',
+        '  --languages <list>    Comma-separated enabled languages, e.g. en,zh-Hans,zh-Hant',
         '  --agent <agent>       Generate an agent guide file ("codex" or "claude-code")',
         '  --json               Print structured JSON output',
       ]);
@@ -130,8 +130,8 @@ export function printCommandHelp(command: string): boolean {
         'Options:',
         '  --project-id <id>     Custom project id',
         '  --name <name>         Custom project name',
-        '  --default-language    Default language ("en" or "zh")',
-        '  --languages <list>    Comma-separated enabled languages, e.g. en,zh',
+        '  --default-language    Default language (e.g. "en", "zh", "zh-Hans", "zh-Hant")',
+        '  --languages <list>    Comma-separated enabled languages, e.g. en,zh-Hans,zh-Hant',
         '  --agent <agent>       Generate an agent guide file ("codex" or "claude-code")',
         '  --json               Print structured JSON output',
       ]);
@@ -253,7 +253,7 @@ export function printCommandHelp(command: string): boolean {
         '  --json               Print structured JSON output',
         '',
         'Notes:',
-        '  lang currently supports only "zh" or "en".',
+        '  lang supports "en", "zh", "zh-Hans", or "zh-Hant".',
       ]);
       return true;
     case 'convert-import':

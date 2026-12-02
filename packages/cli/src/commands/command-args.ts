@@ -1,3 +1,5 @@
+import type { DocsLang } from '@anydocs/core';
+
 export type WorkflowCommandArgs = {
   targetDir?: string;
   watch: boolean;
@@ -32,8 +34,8 @@ export type CreateProjectCommandArgs = {
   targetDir?: string;
   projectId?: string;
   projectName?: string;
-  defaultLanguage?: 'en' | 'zh';
-  languages?: Array<'en' | 'zh'>;
+  defaultLanguage?: DocsLang;
+  languages?: DocsLang[];
   agent?: 'codex' | 'claude-code';
 };
 
@@ -257,8 +259,8 @@ export function parseCreateProjectCommandArgs(args: string[]): CreateProjectComm
   let targetDir: string | undefined;
   let projectId: string | undefined;
   let projectName: string | undefined;
-  let defaultLanguage: 'en' | 'zh' | undefined;
-  let languages: Array<'en' | 'zh'> | undefined;
+  let defaultLanguage: DocsLang | undefined;
+  let languages: DocsLang[] | undefined;
   let agent: 'codex' | 'claude-code' | undefined;
 
   for (let i = 0; i < args.length; i++) {
@@ -283,7 +285,7 @@ export function parseCreateProjectCommandArgs(args: string[]): CreateProjectComm
     }
 
     if (arg === '--default-language') {
-      defaultLanguage = readRequiredOptionValue(args, i, arg) as 'en' | 'zh';
+      defaultLanguage = readRequiredOptionValue(args, i, arg) as DocsLang;
       i++;
       continue;
     }
@@ -293,7 +295,7 @@ export function parseCreateProjectCommandArgs(args: string[]): CreateProjectComm
       languages = value
         .split(',')
         .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0) as Array<'en' | 'zh'>;
+        .filter((entry) => entry.length > 0) as DocsLang[];
       i++;
       continue;
     }

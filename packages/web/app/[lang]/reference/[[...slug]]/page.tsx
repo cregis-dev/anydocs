@@ -23,7 +23,7 @@ import {
   buildPublishedAbsoluteUrl,
   resolveDocsLocale,
 } from "@/lib/docs/seo";
-import type { DocsLang } from "@/lib/docs/types";
+import { pickLocalizedText, type DocsLang } from "@/lib/docs/types";
 
 type ApiReferenceIndexItem = {
   routeSlug: string;
@@ -49,15 +49,17 @@ function renderApiReferenceIndex(lang: DocsLang, items: ApiReferenceIndexItem[])
     <div className="mx-auto flex min-w-0 max-w-5xl flex-col gap-8 px-6 py-8 sm:px-8 lg:px-10">
       <header className="space-y-3">
         <p className="text-sm font-medium uppercase tracking-[0.12em] text-fd-muted-foreground">
-          {lang === "zh" ? "API 参考" : "API Reference"}
+          {pickLocalizedText(lang, { zh: "API 参考", zhHant: "API 參考", en: "API Reference" })}
         </p>
         <h1 className="text-4xl font-semibold tracking-[-0.03em] text-fd-foreground">
-          {lang === "zh" ? "选择 API 文档" : "Choose an API Reference"}
+          {pickLocalizedText(lang, { zh: "选择 API 文档", zhHant: "選擇 API 文檔", en: "Choose an API Reference" })}
         </h1>
         <p className="max-w-3xl text-base leading-7 text-fd-muted-foreground">
-          {lang === "zh"
-            ? "请选择下方产品线，查看对应接口的请求参数、返回字段、调用示例与错误码。"
-            : "Choose a product area below to view request parameters, response fields, examples, and error codes."}
+          {pickLocalizedText(lang, {
+            zh: "请选择下方产品线，查看对应接口的请求参数、返回字段、调用示例与错误码。",
+            zhHant: "請選擇下方產品線，查看對應介面的請求參數、返回欄位、呼叫範例與錯誤碼。",
+            en: "Choose a product area below to view request parameters, response fields, examples, and error codes.",
+          })}
         </p>
       </header>
 
@@ -149,7 +151,7 @@ export default async function ApiReferencePage({
     notFound();
   }
 
-  const overviewLabel = lang === "zh" ? "概览" : "Overview";
+  const overviewLabel = pickLocalizedText(lang, { zh: "概览", zhHant: "概覽", en: "Overview" });
 
   if (segments.length === 1) {
     return (
@@ -291,11 +293,12 @@ export async function generateMetadata({
     );
     const canonical = buildPublishedAbsoluteUrl(siteUrl, `${lang}/reference`);
     return {
-      title: lang === "zh" ? "API 参考" : "API Reference",
-      description:
-        lang === "zh"
-          ? "选择一个 API 文档查看接口说明、参数、示例与错误码。"
-          : "Select an API reference to view endpoints, parameters, examples, and error codes.",
+      title: pickLocalizedText(lang, { zh: "API 参考", zhHant: "API 參考", en: "API Reference" }),
+      description: pickLocalizedText(lang, {
+        zh: "选择一个 API 文档查看接口说明、参数、示例与错误码。",
+        zhHant: "選擇一個 API 文檔查看介面說明、參數、範例與錯誤碼。",
+        en: "Select an API reference to view endpoints, parameters, examples, and error codes.",
+      }),
       robots: buildPreviewRobotsMetadata(),
       ...(canonical || Object.keys(languageAlternates).length > 0
         ? {
@@ -383,10 +386,11 @@ export async function generateMetadata({
 
   return {
     title: apiSource.display.title,
-    description:
-      lang === "zh"
-        ? `${apiSource.display.title} 的 API 参考`
-        : `API Reference for ${apiSource.display.title}`,
+    description: pickLocalizedText(lang, {
+      zh: `${apiSource.display.title} 的 API 参考`,
+      zhHant: `${apiSource.display.title} 的 API 參考`,
+      en: `API Reference for ${apiSource.display.title}`,
+    }),
     robots: buildPreviewRobotsMetadata(),
     ...(canonical || Object.keys(languageAlternates).length > 0
       ? {

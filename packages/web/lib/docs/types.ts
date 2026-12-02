@@ -28,5 +28,31 @@ export type PublishedPageSummary = Pick<
   'id' | 'lang' | 'slug' | 'title' | 'description' | 'status' | 'template' | 'metadata'
 >;
 export type PageDoc = StudioPageDoc;
-export const SUPPORTED_DOCS_LANGUAGES = ['zh', 'en'] as const satisfies readonly DocsLang[];
+export const SUPPORTED_DOCS_LANGUAGES = ['zh', 'en', 'zh-Hans', 'zh-Hant'] as const satisfies readonly DocsLang[];
+
+export function isDocsLang(value: unknown): value is DocsLang {
+  return typeof value === 'string' && (SUPPORTED_DOCS_LANGUAGES as readonly string[]).includes(value);
+}
+
+export function isChineseDocsLang(lang: string | undefined): lang is 'zh' | 'zh-Hans' | 'zh-Hant' {
+  return lang === 'zh' || lang === 'zh-Hans' || lang === 'zh-Hant';
+}
+
+export function isTraditionalChineseDocsLang(lang: string | undefined): lang is 'zh-Hant' {
+  return lang === 'zh-Hant';
+}
+
+export function pickLocalizedText<T>(
+  lang: string | undefined,
+  variants: { zh: T; zhHant?: T; en: T },
+): T {
+  if (lang === 'zh-Hant') {
+    return variants.zhHant ?? variants.zh;
+  }
+  if (lang === 'zh' || lang === 'zh-Hans') {
+    return variants.zh;
+  }
+  return variants.en;
+}
+
 export type { ApiSourceDoc, NavItem, NavigationDoc, PageRender, PageReview };

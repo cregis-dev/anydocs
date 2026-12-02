@@ -50,6 +50,7 @@ import {
   loadPreferredReaderSearchIndex,
   searchReaderIndex,
 } from "@/lib/docs/search";
+import { pickLocalizedText, type DocsLang } from "@/lib/docs/types";
 import { cn } from "@/lib/utils";
 
 const AskAIMarkdown = dynamic(() =>
@@ -150,17 +151,17 @@ function renderHighlightedText(
 
 function SourceList({
   citations,
-  isZh,
+  lang,
 }: {
   citations: AskApiCitation[];
-  isZh: boolean;
+  lang: DocsLang;
 }) {
   if (citations.length === 0) return null;
 
   return (
     <div className="mt-5">
       <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-fd-muted-foreground">
-        {isZh ? "参考来源" : "Sources"}
+        {pickLocalizedText(lang, { zh: "参考来源", zhHant: "參考來源", en: "Sources" })}
       </div>
       <div className="space-y-2">
         {citations.map((citation, index) => {
@@ -207,13 +208,13 @@ function ClarifyOptions({
   options,
   selectedScopeId,
   disabled,
-  isZh,
+  lang,
   onSelect,
 }: {
   options: AskApiClarifyOption[];
   selectedScopeId?: string;
   disabled: boolean;
-  isZh: boolean;
+  lang: DocsLang;
   onSelect: (option: AskApiClarifyOption) => void;
 }) {
   if (options.length === 0) return null;
@@ -247,7 +248,7 @@ function ClarifyOptions({
             )}
           >
             <span className="block text-[14px] font-semibold text-fd-foreground">
-              {isZh ? "继续在 " : "Continue under "}
+              {pickLocalizedText(lang, { zh: "继续在 ", zhHant: "繼續在 ", en: "Continue under " })}
               {option.label}
             </span>
             {breadcrumb ? (
@@ -269,10 +270,10 @@ function ClarifyOptions({
 
 function AskIntro({
   documentationName,
-  isZh,
+  lang,
 }: {
   documentationName: string;
-  isZh: boolean;
+  lang: DocsLang;
 }) {
   return (
     <div className="rounded-2xl border border-[color:var(--docs-divider,var(--fd-border))] bg-white/80 p-5">
@@ -280,12 +281,14 @@ function AskIntro({
         <Sparkles className="size-5" />
       </div>
       <p className="text-[15px] leading-7 text-fd-foreground">
-        {isZh
-          ? `可以向 AI 提问，它会基于 ${documentationName} 已发布文档内容回答。`
-          : `Ask AI questions grounded in the published ${documentationName} documentation.`}
+        {pickLocalizedText(lang, {
+          zh: `可以向 AI 提问，它会基于 ${documentationName} 已发布文档内容回答。`,
+          zhHant: `可以向 AI 提問，它會基於 ${documentationName} 已發布文檔內容回答。`,
+          en: `Ask AI questions grounded in the published ${documentationName} documentation.`,
+        })}
       </p>
       <p className="mt-3 text-[12px] leading-5 text-fd-muted-foreground">
-        {getAskDisclaimerText(isZh)}
+        {getAskDisclaimerText(lang)}
       </p>
     </div>
   );
@@ -295,17 +298,17 @@ function AskConversation({
   messages,
   isLoading,
   documentationName,
-  isZh,
+  lang,
   onClarifySelect,
 }: {
   messages: AskMessage[];
   isLoading: boolean;
   documentationName: string;
-  isZh: boolean;
+  lang: DocsLang;
   onClarifySelect: (message: AskMessage, option: AskApiClarifyOption) => void;
 }) {
   if (messages.length === 0) {
-    return <AskIntro documentationName={documentationName} isZh={isZh} />;
+    return <AskIntro documentationName={documentationName} lang={lang} />;
   }
 
   return (
@@ -345,15 +348,19 @@ function AskConversation({
                     options={message.clarifyOptions ?? []}
                     selectedScopeId={message.selectedClarifyScopeId}
                     disabled={isLoading}
-                    isZh={isZh}
+                    lang={lang}
                     onSelect={(option) => onClarifySelect(message, option)}
                   />
-                  <SourceList citations={message.citations ?? []} isZh={isZh} />
+                  <SourceList citations={message.citations ?? []} lang={lang} />
                 </>
               ) : isLoadingPlaceholder ? (
                 <div className="flex items-center gap-2 text-sm text-fd-muted-foreground">
                   <span>
-                    {isZh ? `正在查询 ${documentationName}` : `Searching ${documentationName}`}
+                    {pickLocalizedText(lang, {
+                      zh: `正在查询 ${documentationName}`,
+                      zhHant: `正在查詢 ${documentationName}`,
+                      en: `Searching ${documentationName}`,
+                    })}
                   </span>
                   <span className="flex items-center gap-1">
                     <span className="size-1.5 animate-bounce rounded-full bg-[color:var(--ask-ai-primary,var(--fd-primary))] [animation-delay:-0.3s]" />
@@ -384,7 +391,7 @@ export function SearchAskPanel({
   shortcutClassName,
   resultsClassName,
 }: {
-  lang: "zh" | "en";
+  lang: DocsLang;
   findHref?: string;
   indexHref?: string;
   currentPageId?: string | null;
@@ -397,8 +404,7 @@ export function SearchAskPanel({
   shortcutClassName?: string;
   resultsClassName?: string;
 }) {
-  const isZh = lang === "zh";
-  const docsName = getDocumentationName(documentationName, isZh);
+  const docsName = getDocumentationName(documentationName, lang);
   const copy = getDocsUiCopy(lang);
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -415,9 +421,17 @@ export function SearchAskPanel({
   const abortRef = useRef<AbortController | null>(null);
   const askSessionIdRef = useRef<string | null>(null);
 
-  const triggerLabel = isZh ? "搜索 / 问 AI" : "Search / Ask AI";
+  const triggerLabel = pickLocalizedText(lang, {
+    zh: "搜索 / 问 AI",
+    zhHant: "搜尋 / 問 AI",
+    en: "Search / Ask AI",
+  });
   const searchPlaceholder = copy.sidebar.searchPlaceholder;
-  const askPlaceholder = isZh ? `询问 ${docsName}...` : `Ask about ${docsName}...`;
+  const askPlaceholder = pickLocalizedText(lang, {
+    zh: `询问 ${docsName}...`,
+    zhHant: `詢問 ${docsName}...`,
+    en: `Ask about ${docsName}...`,
+  });
   const resolvedPlaceholder = mode === "ask" ? askPlaceholder : searchPlaceholder;
 
   const shortcutLabel =
@@ -702,7 +716,11 @@ export function SearchAskPanel({
       });
       if (isEmptyAskStreamResponse(payload) && !controller.signal.aborted) {
         throw new Error(
-          isZh ? "流式连接中断，请重试。" : "The AI stream was interrupted. Please try again.",
+          pickLocalizedText(lang, {
+            zh: "流式连接中断，请重试。",
+            zhHant: "串流連線中斷，請重試。",
+            en: "The AI stream was interrupted. Please try again.",
+          }),
         );
       }
 
@@ -724,12 +742,18 @@ export function SearchAskPanel({
       const message =
         error instanceof Error
           ? error.message
-          : isZh
-            ? "网络请求失败"
-            : "Network request failed";
+          : pickLocalizedText(lang, {
+              zh: "网络请求失败",
+              zhHant: "網路請求失敗",
+              en: "Network request failed",
+            });
       replaceAskMessage(
         assistantMessage.id,
-        isZh ? `暂时无法回答：${message}` : `Unable to answer right now: ${message}`,
+        pickLocalizedText(lang, {
+          zh: `暂时无法回答：${message}`,
+          zhHant: `暫時無法回答：${message}`,
+          en: `Unable to answer right now: ${message}`,
+        }),
       );
     } finally {
       if (abortRef.current === controller) {
@@ -760,7 +784,11 @@ export function SearchAskPanel({
 
     await runAskRequest(question, {
       scopeId: option.scope_id,
-      displayQuestion: isZh ? `选择：${option.label}` : `Selected: ${option.label}`,
+      displayQuestion: pickLocalizedText(lang, {
+        zh: `选择：${option.label}`,
+        zhHant: `選擇：${option.label}`,
+        en: `Selected: ${option.label}`,
+      }),
       markClarifyMessageId: message.id,
     });
   };
@@ -813,9 +841,11 @@ export function SearchAskPanel({
           >
             <DialogTitle className="sr-only">{triggerLabel}</DialogTitle>
             <DialogDescription className="sr-only">
-              {isZh
-                ? "搜索文档内容，或向 AI 提问。"
-                : "Search documentation content, or ask AI a question."}
+              {pickLocalizedText(lang, {
+                zh: "搜索文档内容，或向 AI 提问。",
+                zhHant: "搜尋文檔內容，或向 AI 提問。",
+                en: "Search documentation content, or ask AI a question.",
+              })}
             </DialogDescription>
 
             <div className="border-b border-[rgba(15,23,42,0.08)] bg-[color:var(--ask-ai-header,var(--fd-muted))] px-4 py-4 sm:px-5">
@@ -852,12 +882,8 @@ export function SearchAskPanel({
                         )}
                         <span>
                           {nextMode === "search"
-                            ? isZh
-                              ? "搜索"
-                              : "Search"
-                            : isZh
-                              ? "问 AI"
-                              : "Ask AI"}
+                            ? pickLocalizedText(lang, { zh: "搜索", zhHant: "搜尋", en: "Search" })
+                            : pickLocalizedText(lang, { zh: "问 AI", zhHant: "問 AI", en: "Ask AI" })}
                         </span>
                       </button>
                     );
@@ -897,7 +923,9 @@ export function SearchAskPanel({
                     className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--ask-ai-primary,var(--fd-primary))] text-[color:var(--ask-ai-primary-foreground,var(--fd-primary-foreground))] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <ArrowUp className="size-5" />
-                    <span className="sr-only">{isZh ? "发送" : "Send"}</span>
+                    <span className="sr-only">
+                      {pickLocalizedText(lang, { zh: "发送", zhHant: "發送", en: "Send" })}
+                    </span>
                   </button>
                 ) : (
                   <DialogPrimitive.Close asChild>
@@ -920,11 +948,11 @@ export function SearchAskPanel({
                     messages={askMessages}
                     isLoading={isAskLoading}
                     documentationName={docsName}
-                    isZh={isZh}
+                    lang={lang}
                     onClarifySelect={handleClarifySelect}
                   />
                   <div className="flex items-center justify-between gap-3 px-1 text-xs text-fd-muted-foreground">
-                    <span className="max-w-[42rem] leading-5">{getAskDisclaimerText(isZh)}</span>
+                    <span className="max-w-[42rem] leading-5">{getAskDisclaimerText(lang)}</span>
                     {askMessages.length > 0 ? (
                       <button
                         type="button"
@@ -938,7 +966,7 @@ export function SearchAskPanel({
                         }}
                         className="rounded-full border border-[color:var(--docs-divider,var(--fd-border))] px-3 py-1.5 font-medium text-fd-foreground transition hover:bg-fd-accent"
                       >
-                        {isZh ? "清空" : "Clear"}
+                        {pickLocalizedText(lang, { zh: "清空", zhHant: "清空", en: "Clear" })}
                       </button>
                     ) : null}
                   </div>

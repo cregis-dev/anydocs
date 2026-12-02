@@ -432,13 +432,16 @@ function citationGroupKey(citation: AskApiCitation): string {
 }
 
 export function formatAskResponseMessage(response: AskApiResponse, lang: string) {
+  const isTraditionalChinese = lang === 'zh-Hant';
+  const isChinese = lang === 'zh' || lang === 'zh-Hans' || isTraditionalChinese;
+
   if (response.type === 'answer') {
     const citations = response.citations ?? [];
     if (citations.length === 0) {
       return response.answer_md;
     }
 
-    const heading = lang === 'zh' ? '参考来源' : 'Sources';
+    const heading = isTraditionalChinese ? '參考來源' : isChinese ? '参考来源' : 'Sources';
     const sourceLines = groupAskCitationsBySource(citations).map((group) => {
       const markers = group.citationIds.join(', ');
       const href = group.citations.length === 1 ? group.citations[0]?.url : group.url;
@@ -462,13 +465,17 @@ export function formatAskResponseMessage(response: AskApiResponse, lang: string)
   }
 
   if (response.code === 'gateway_timeout') {
-    return lang === 'zh'
-      ? '暂时无法回答：请求超时，请稍后重试。'
-      : 'Unable to answer right now: the request timed out. Please try again.';
+    return isTraditionalChinese
+      ? '暫時無法回答：請求逾時，請稍後重試。'
+      : isChinese
+        ? '暂时无法回答：请求超时，请稍后重试。'
+        : 'Unable to answer right now: the request timed out. Please try again.';
   }
 
-  const fallback = lang === 'zh' ? '请求失败' : 'request failed';
-  return lang === 'zh'
-    ? `暂时无法回答：${response.message ?? fallback}`
-    : `Unable to answer right now: ${response.message ?? fallback}`;
+  const fallback = isTraditionalChinese ? '請求失敗' : isChinese ? '请求失败' : 'request failed';
+  return isTraditionalChinese
+    ? `暫時無法回答：${response.message ?? fallback}`
+    : isChinese
+      ? `暂时无法回答：${response.message ?? fallback}`
+      : `Unable to answer right now: ${response.message ?? fallback}`;
 }

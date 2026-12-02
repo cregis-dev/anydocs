@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -14,6 +14,8 @@ import { updateProjectConfig } from '../src/fs/content-repository.ts';
 import { getProjectThemeCapabilities } from '../src/services/theme-capabilities-service.ts';
 import { createWorkflowStandardDefinition } from '../src/services/workflow-standard-service.ts';
 import { createProjectPathContract } from '../src/fs/project-paths.ts';
+import { initializeProject } from '../src/services/init-service.ts';
+import { setNavigation } from '../src/services/authoring-service.ts';
 
 async function createTempRepoRoot(): Promise<string> {
   return mkdtemp(path.join(os.tmpdir(), 'anydocs-core-'));
@@ -839,6 +841,94 @@ test('updateProjectConfig creates missing language roots when enabling a new lan
   } finally {
     await rm(repoRoot, { recursive: true, force: true });
   }
+});
+
+async function createGroupedLanguageProject(repoRoot: string) {
+  await initializeProject({ repoRoot, languages: ['en', 'zh'], defaultLanguage: 'en' });
+  for (const lang of ['en', 'zh'] as const) {
+    await setNavigation({ projectRoot: repoRoot, lang, navigation: { version: 1, items: [
+      { type: 'section', id: 'guides', title: 'Guides', children: [{ type: 'page', pageId: 'welcome' }] },
+      { type: 'folder', id: 'api', title: 'API', children: [{ type: 'link', title: 'External', href: 'https://example.com' }] },
+    ] } });
+  }
+  const result = await updateProjectConfig(repoRoot, { site: { navigation: { topNav: [
+    { id: 'guides-link', type: 'nav-group', groupId: 'guides', label: { en: 'Guides', 'zh-Hans': '简体指南', 'zh-Hant': '繁體指南' } },
+    { id: 'api-link', type: 'nav-group', groupId: 'api', label: 'API' },
+  ] } } });
+  assert.equal(result.ok, true);
+}
+
+test('language upgrade seeds empty referenced groups and preserves legacy content and navigation', async () => {
+  const repoRoot = await createTempRepoRoot();
+  try {
+    await createGroupedLanguageProject(repoRoot);
+    const workflowPath = path.join(repoRoot, ANYDOCS_WORKFLOW_FILE);
+    const legacyWorkflow = JSON.parse(await readFile(workflowPath, 'utf8'));
+    legacyWorkflow.supportedLanguages = ['zh', 'en'];
+    await writeFile(workflowPath, JSON.stringify(legacyWorkflow));
+    const oldPage = await readFile(path.join(repoRoot, 'pages/zh/welcome.json'), 'utf8');
+    const oldNavigation = await readFile(path.join(repoRoot, 'navigation/zh.json'), 'utf8');
+    const result = await updateProjectConfig(repoRoot, { languages: ['en', 'zh-Hans', 'zh-Hant'] });
+    assert.equal(result.ok, true);
+    for (const [lang, title] of [['zh-Hans', '简体指南'], ['zh-Hant', '繁體指南']]) {
+      const navigation = JSON.parse(await readFile(path.join(repoRoot, 'navigation', `${lang}.json`), 'utf8'));
+      assert.deepEqual(navigation.items, [
+        { type: 'section', id: 'guides', title, children: [] },
+        { type: 'folder', id: 'api', title: 'API', children: [] },
+      ]);
+      assert.deepEqual(await readdir(path.join(repoRoot, 'pages', lang)), []);
+    }
+    assert.equal(await readFile(path.join(repoRoot, 'pages/zh/welcome.json'), 'utf8'), oldPage);
+    assert.equal(await readFile(path.join(repoRoot, 'navigation/zh.json'), 'utf8'), oldNavigation);
+    assert.equal((await loadProjectContract(repoRoot)).ok, true);
+  } finally { await rm(repoRoot, { recursive: true, force: true }); }
+});
+
+test('enabling a prepared language preserves its existing groups and content and only adds missing groups', async () => {
+  const repoRoot = await createTempRepoRoot();
+  try {
+    await createGroupedLanguageProject(repoRoot);
+    await mkdir(path.join(repoRoot, 'pages/zh-Hant'));
+    const page = JSON.parse(await readFile(path.join(repoRoot, 'pages/en/welcome.json'), 'utf8'));
+    page.lang = 'zh-Hant';
+    const pageBytes = JSON.stringify(page);
+    await writeFile(path.join(repoRoot, 'pages/zh-Hant/welcome.json'), pageBytes);
+    const existingItems = [
+      { type: 'section', id: 'guides', title: '自訂指南', children: [{ type: 'page', pageId: 'welcome' }] },
+      { type: 'link', title: '支援', href: 'https://example.com/support' },
+    ];
+    const navigationPath = path.join(repoRoot, 'navigation/zh-Hant.json');
+    await writeFile(navigationPath, JSON.stringify({ version: 1, items: existingItems }));
+    assert.equal((await updateProjectConfig(repoRoot, { languages: ['en', 'zh', 'zh-Hant'] })).ok, true);
+    const navigation = JSON.parse(await readFile(navigationPath, 'utf8'));
+    assert.deepEqual(navigation.items, [...existingItems, { type: 'folder', id: 'api', title: 'API', children: [] }]);
+    assert.equal(await readFile(path.join(repoRoot, 'pages/zh-Hant/welcome.json'), 'utf8'), pageBytes);
+    const navigationBytes = await readFile(navigationPath, 'utf8');
+    assert.equal((await updateProjectConfig(repoRoot, { languages: ['en', 'zh'] })).ok, true);
+    assert.equal((await updateProjectConfig(repoRoot, { languages: ['en', 'zh', 'zh-Hant'] })).ok, true);
+    assert.equal(await readFile(navigationPath, 'utf8'), navigationBytes);
+  } finally { await rm(repoRoot, { recursive: true, force: true }); }
+});
+
+test('invalid top navigation updates fail before new language files or project settings are written', async () => {
+  const repoRoot = await createTempRepoRoot();
+  try {
+    await createGroupedLanguageProject(repoRoot);
+    const configPath = path.join(repoRoot, ANYDOCS_CONFIG_FILE);
+    const workflowPath = path.join(repoRoot, ANYDOCS_WORKFLOW_FILE);
+    const configBytes = await readFile(configPath, 'utf8');
+    const workflowBytes = await readFile(workflowPath, 'utf8');
+    const result = await updateProjectConfig(repoRoot, {
+      languages: ['en', 'zh', 'zh-Hant'],
+      site: { navigation: { topNav: [{ id: 'unknown', type: 'nav-group', groupId: 'missing', label: 'Missing' }] } },
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.details.rule, 'site-navigation-top-nav-group-exists');
+    assert.equal(await readFile(configPath, 'utf8'), configBytes);
+    assert.equal(await readFile(workflowPath, 'utf8'), workflowBytes);
+    await assert.rejects(access(path.join(repoRoot, 'navigation/zh-Hant.json')), { code: 'ENOENT' });
+    await assert.rejects(access(path.join(repoRoot, 'pages/zh-Hant')), { code: 'ENOENT' });
+  } finally { await rm(repoRoot, { recursive: true, force: true }); }
 });
 
 test('updateProjectConfig persists build outputDir and allows clearing optional overrides while keeping valid branding', async () => {

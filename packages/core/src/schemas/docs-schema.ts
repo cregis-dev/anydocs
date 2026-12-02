@@ -1,4 +1,5 @@
 import {
+  DOCS_LANGUAGES,
   isDocsLang,
   isPageStatus,
   type NavItem,
@@ -436,7 +437,7 @@ export function validatePageDoc<TContent = unknown>(
     throw createDocsValidationError(
       'page-doc',
       'page-language-invalid',
-      'Use a supported docs language such as "en" or "zh".',
+      `Use a supported docs language (${DOCS_LANGUAGES.join(', ')}).`,
       { received: input.lang },
     );
   }

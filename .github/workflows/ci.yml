@@ -88,6 +88,11 @@ jobs:
       - name: Run Playwright P0 acceptance suite
         run: pnpm --filter @anydocs/web test:e2e:p0
 
+      - name: Run CLI Studio P0 acceptance suite
+        env:
+          ANYDOCS_E2E_STUDIO_MODE: cli
+        run: pnpm --filter @anydocs/web test:e2e:p0
+
       - name: Upload Playwright artifacts
         if: always()
         uses: actions/upload-artifact@v4

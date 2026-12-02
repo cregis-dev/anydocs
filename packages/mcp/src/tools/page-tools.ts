@@ -18,6 +18,7 @@ import {
   updatePagesBatch,
   updatePage,
   updatePageFromMarkdown,
+  type DocsLang,
   type ProjectPageTemplateDefinition,
   type PageReview,
   type PageRender,
@@ -64,7 +65,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function loadCurrentPageForDryRun(
   contractProjectRoot: string,
-  lang: 'en' | 'zh',
+  lang: DocsLang,
   pageId: string,
 ) {
   const repository = createRepository(contractProjectRoot);
@@ -638,8 +639,8 @@ export const pageTools: ToolDefinition[] = [
           }
           return clonePageToLanguage({
             projectRoot,
-            sourceLang: sourceLang as 'en' | 'zh',
-            targetLang: targetLang as 'en' | 'zh',
+            sourceLang: sourceLang as DocsLang,
+            targetLang: targetLang as DocsLang,
             sourcePageId,
             ...(includeContent !== undefined ? { includeContent } : {}),
           });
@@ -676,8 +677,8 @@ export const pageTools: ToolDefinition[] = [
           await loadProjectContext('page_list_translation_status', projectRoot, targetLang);
           const pages = await listTranslationStatus(
             projectRoot,
-            sourceLang as 'en' | 'zh',
-            targetLang as 'en' | 'zh',
+            sourceLang as DocsLang,
+            targetLang as DocsLang,
           );
           return {
             count: pages.length,

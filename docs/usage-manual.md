@@ -217,6 +217,28 @@ npx @anydocs/cli init ./my-docs-project
 
 如果目标目录下已经存在 `anydocs.config.json`，初始化会失败，避免覆盖已有项目。
 
+#### 简体、繁体与英文项目
+
+支持的语言代码为 `zh`、`en`、`zh-Hans`（简体中文）、`zh-Hant`（繁體中文）。无参数初始化仍使用 `zh` / `en`，旧项目可以继续沿用原目录。
+
+使用支持这些语言代码的 CLI 版本后，可以显式创建三语产品手册或二语 API 文档项目：
+
+```bash
+# 产品手册：英文、简体、繁体；示例以英文为默认语言
+npx @anydocs/cli init ./product-manual --default-language en --languages en,zh-Hans,zh-Hant
+
+# API 文档：英文、简体
+npx @anydocs/cli init ./api-docs --default-language en --languages en,zh-Hans
+```
+
+已有项目可以在 Studio 的项目设置中调整启用语言，并分别维护导航标签。启用新语言时会创建对应页面目录、导航文件，并为当前顶部导航引用的分组补齐空分组；已存在的页面、导航及自定义标题会保留。新分组不会自动复制正文或页面引用，需要继续维护译文并发布。
+
+迁移存量内容时，分别准备 `pages/<lang>/` 页面与 `navigation/<lang>.json` 导航，再验证构建结果；启用新语言不会自动把旧 `zh` 内容迁移或翻译。语言目录和配置须严格使用 `zh-Hans`、`zh-Hant` 的大小写。
+
+阅读站切换语言时，优先打开具有相同页面 ID 的已发布译文，其次使用相同地址的已发布页面；没有对应译文或目标索引不可用时返回目标语言首页。API 文档切换也会检查对应页面是否存在。
+
+业务站点采用包含此能力的 CLI 版本或源码提交后，还需要重新构建、部署站点，线上语言入口才会更新。
+
 ### 6.3a 页面 template 与 metadata
 
 Anydocs 的页面除了正文 `content`，还支持 template 驱动的结构化 metadata。

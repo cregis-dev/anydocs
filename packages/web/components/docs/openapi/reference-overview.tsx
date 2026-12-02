@@ -4,7 +4,7 @@ import type { OpenApiDocArtifact, OpenApiServer } from '@anydocs/core';
 
 import { MethodBadge } from '@/components/docs/openapi/method-badge';
 import { InlineMarkdown } from '@/components/docs/openapi/inline-markdown';
-import type { DocsLang } from '@/lib/docs/types';
+import { pickLocalizedText, type DocsLang } from '@/lib/docs/types';
 
 function ServerPanel({ server }: { server: OpenApiServer }) {
   const variables = server.variables ? Object.entries(server.variables) : [];
@@ -33,7 +33,7 @@ export function ReferenceOverview({ doc, lang }: { doc: OpenApiDocArtifact; lang
     <div className="min-w-0 space-y-10">
       <header className="space-y-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-fd-muted-foreground">
-          {lang === 'zh' ? 'API 参考' : 'API Reference'}
+          {pickLocalizedText(lang, { zh: 'API 参考', zhHant: 'API 參考', en: 'API Reference' })}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[34px] font-semibold leading-tight tracking-[-0.03em] text-fd-foreground">

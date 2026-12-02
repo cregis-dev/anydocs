@@ -5,7 +5,10 @@ export type BlueprintMetaTone = 'neutral' | 'info' | 'success' | 'warning';
 export type BlueprintPageMode = 'overview' | 'review';
 
 function getBlueprintLocale(lang: DocsLang) {
-  return lang === 'zh' ? 'zh-CN' : 'en-US';
+  if (lang === 'zh') return 'zh-CN';
+  if (lang === 'zh-Hans') return 'zh-Hans';
+  if (lang === 'zh-Hant') return 'zh-Hant';
+  return 'en-US';
 }
 
 export function formatBlueprintDate(value: string | undefined, lang: DocsLang) {
@@ -143,7 +146,7 @@ export function inferBlueprintPageMode({
 
   const normalizedTitle = normalizeBlueprintModeToken(title);
   const normalizedTags = (tags ?? []).map(normalizeBlueprintModeToken);
-  const overviewHints = ['overview', 'summary', '概览', '总览'];
+  const overviewHints = ['overview', 'summary', '概览', '总览', '概覽', '總覽'];
 
   const matchesOverviewHint = overviewHints.some((hint) => (
     normalizedTitle.includes(hint) || normalizedTags.some((tag) => tag.includes(hint))

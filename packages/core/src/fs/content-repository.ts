@@ -11,11 +11,12 @@ import {
   readWorkflowStandardDefinition,
 } from '../services/workflow-standard-service.ts';
 import type { ProjectConfig, ProjectContract } from '../types/project.ts';
+import type { DocsLang, NavigationDoc } from '../types/docs.ts';
 import {
   assertProjectContractStructure,
   createProjectPathContract,
 } from './project-paths.ts';
-import { initializeDocsRepository, listPages, loadNavigation } from './docs-repository.ts';
+import { initializeDocsRepository, listPages, loadNavigation, saveNavigation } from './docs-repository.ts';
 import { createNodeDocsRepository } from './node-fs-port.ts';
 
 function collectReferencedTopNavGroupIds(config: ProjectConfig): string[] {
@@ -34,7 +35,11 @@ function collectTopLevelGroupIds(items: Awaited<ReturnType<typeof loadNavigation
   );
 }
 
-async function assertTopNavGroupsExistForLanguages(config: ProjectConfig, paths: ProjectContract['paths']) {
+async function assertTopNavGroupsExistForLanguages(
+  config: ProjectConfig,
+  paths: ProjectContract['paths'],
+  preparedNavigation: Map<DocsLang, NavigationDoc> = new Map(),
+) {
   const requiredGroupIds = [...new Set(collectReferencedTopNavGroupIds(config))];
   if (requiredGroupIds.length === 0) {
     return;
@@ -43,7 +48,7 @@ async function assertTopNavGroupsExistForLanguages(config: ProjectConfig, paths:
   const repository = createNodeDocsRepository(paths.projectRoot);
 
   for (const language of config.languages) {
-    const navigation = await loadNavigation(repository, language);
+    const navigation = preparedNavigation.get(language) ?? await loadNavigation(repository, language);
     const topLevelGroupIds = collectTopLevelGroupIds(navigation.items);
     const seen = new Set<string>();
 
@@ -75,6 +80,39 @@ async function assertTopNavGroupsExistForLanguages(config: ProjectConfig, paths:
       });
     }
   }
+}
+
+async function prepareNewLanguageNavigation(current: ProjectContract, nextConfig: ProjectConfig) {
+  const prepared = new Map<DocsLang, NavigationDoc>();
+  const newLanguages = nextConfig.languages.filter((language) => !current.config.languages.includes(language));
+  const requiredGroupIds = [...new Set(collectReferencedTopNavGroupIds(nextConfig))];
+  if (newLanguages.length === 0 || requiredGroupIds.length === 0) return prepared;
+
+  const repository = createNodeDocsRepository(current.paths.projectRoot);
+  const source = await loadNavigation(repository, current.config.defaultLanguage);
+  for (const language of newLanguages) {
+    const navigation = await loadNavigation(repository, language);
+    const existingGroupIds = new Set(collectTopLevelGroupIds(navigation.items));
+    const additions: NavigationDoc['items'] = [];
+    for (const groupId of requiredGroupIds) {
+      if (existingGroupIds.has(groupId)) continue;
+      const group = source.items.find((item) =>
+        (item.type === 'section' || item.type === 'folder') && item.id === groupId,
+      );
+      // Only seed known groups. Invalid new top-nav references still fail validation.
+      if (!group || (group.type !== 'section' && group.type !== 'folder')) continue;
+      const label = nextConfig.site.navigation?.topNav?.find((item) =>
+        item.type === 'nav-group' && item.groupId === groupId,
+      )?.label;
+      const title = typeof label === 'string' ? label : label?.[language] ?? group.title;
+      additions.push({ type: group.type, id: groupId, title, children: [] });
+    }
+    if (additions.length > 0) {
+      // Keep any previously authored navigation; never copy untranslated pages or links.
+      prepared.set(language, { ...navigation, items: [...navigation.items, ...additions] });
+    }
+  }
+  return prepared;
 }
 
 async function assertPagesMatchProjectAuthoringTemplates(
@@ -273,7 +311,14 @@ export async function updateProjectConfig(
       version: currentConfig.version,
     });
     const nextPaths = createProjectPathContract(repoRoot, nextConfig);
-    await assertTopNavGroupsExistForLanguages(nextConfig, nextPaths);
+    const preparedNavigation = await prepareNewLanguageNavigation(contractResult.value, nextConfig);
+    await assertTopNavGroupsExistForLanguages(nextConfig, nextPaths, preparedNavigation);
+
+    const repository = createNodeDocsRepository(nextPaths.projectRoot);
+    await initializeDocsRepository(repository, nextConfig.languages);
+    for (const [language, navigation] of preparedNavigation) {
+      await saveNavigation(repository, language, navigation);
+    }
 
     await writeJsonAtomic(contractResult.value.paths.configFile, nextConfig);
     await writeJsonAtomic(
@@ -283,7 +328,6 @@ export async function updateProjectConfig(
         paths: nextPaths,
       }),
     );
-    await initializeDocsRepository(createNodeDocsRepository(nextPaths.projectRoot), nextConfig.languages);
     return nextConfig;
   });
 }
