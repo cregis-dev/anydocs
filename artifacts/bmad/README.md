@@ -13,6 +13,7 @@
 
 ## Implementation Artifacts
 
+- [implementation-artifacts/release-1.5.0-handoff.md](implementation-artifacts/release-1.5.0-handoff.md): 1.5.0 发布依赖、首次发布权限与业务项目接入说明
 - [implementation-artifacts/multilang-pr-draft.md](implementation-artifacts/multilang-pr-draft.md): 简繁体语言支持的 PR 标题、说明与验证材料
 - [implementation-artifacts/sprint-status.yaml](implementation-artifacts/sprint-status.yaml): Sprint 状态
 - [implementation-artifacts/1-1-canonical-project-configuration-and-workspace-contract.md](implementation-artifacts/1-1-canonical-project-configuration-and-workspace-contract.md): Story 1.1

@@ -9,7 +9,9 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dryRun = process.argv.includes('--dry-run');
 const npmCacheDir = path.join(os.tmpdir(), 'anydocs-npm-cache');
 
-const packageDirs = ['packages/core', 'packages/mcp', 'packages/cli'];
+// Publish runtime dependencies before their consumers, including the editor
+// required by the packaged CLI Studio runtime.
+const packageDirs = ['packages/core', 'packages/editor', 'packages/cli', 'packages/mcp'];
 
 function readPackageManifest(relativeDir) {
   const packageJsonPath = path.join(rootDir, relativeDir, 'package.json');

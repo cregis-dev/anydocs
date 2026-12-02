@@ -1,0 +1,43 @@
+# Anydocs 1.5.0 发布交接
+
+日期：2026-12-02。目标：将简体、繁体语言支持提供给业务文档项目使用。
+
+## 发布内容
+
+- 功能 PR：[简繁体语言支持 #120](https://github.com/cregis-dev/anydocs/pull/120)。
+- 发布包：`@anydocs/core`、`@anydocs/editor`、`@anydocs/cli`、`@anydocs/mcp`，统一为 `1.5.0`。
+- 发布顺序：Core → Editor → CLI → MCP，保证被依赖的包先发布。
+- Editor 此前为私有 workspace 包，公开 npm registry 查询返回 404；CLI 已依赖它。此次将它纳入正式发布，并添加发布前构建。
+- 业务内容不在这些包中。产品手册仍需配置 `en,zh-Hans,zh-Hant`，API 文档配置 `en,zh-Hans`，准备内容并重新构建部署。
+
+## 权限与首次发布前提
+
+- GitHub 账号 `pace-collab` 已核验为 Maintain，具有推送权限。主分支要求 PR、Quality 和 Acceptance；强制批准数量为 0。
+- GitHub 权限与 npm 发布权限独立。本机 npm 当前没有登录；公开包列出的维护者为 `shawndslee`。
+- 现有 `.github/workflows/release.yml` 通过 GitHub Actions 发布。新增 Editor 包的首次发布和对应 npm 授权尚需具备权限的 npm 维护者完成或核验。
+- 在 Editor 发布权限准备好前，不创建 `v1.5.0` 标签或触发 Release，以免只发布部分包。
+- 如沿用可信发布，为 Editor 设置的来源应为 `cregis-dev/anydocs`、工作流 `release.yml`；由有权管理 npm 包的维护者确认。配置方式见 [npm 官方说明](https://docs.npmjs.com/trusted-publishers/)。
+
+## 验证与执行顺序
+
+1. 功能 PR 完成必需检查并合并。
+2. 发版 PR 单独合并版本号及发布依赖补全；本地执行 `pnpm test:acceptance`（CLI 模式）、`pnpm build`、CLI 安装包测试与 `pnpm release:npm:dry-run`，远端 CI 通过后合并。
+3. 核验 npm 发布权限与 Editor 首次发布前提，创建发布标签并执行 Release；确认四个包在 registry 中均为 `1.5.0`，再做全新目录安装、CLI 启动与多语言构建冒烟。
+4. 将已确认的版本号与 `docs/usage-manual.md` 交给业务文档研发，升级依赖并部署业务站点。
+
+本文件是发版准备说明，不表示这些包已经发布。`--dry-run` 只验证打包，不能证明 npm 写入权限或线上安装成功。
+
+2026-12-02 本地发版验证（Node 24.14.1、pnpm 9.0.0）：
+
+| 检查 | 结果 |
+|---|---|
+| `ANYDOCS_E2E_STUDIO_MODE=cli pnpm test:acceptance` | 680 项单元测试通过、2 项既有跳过；11 项浏览器测试通过、5 项按运行模式或既有占位跳过 |
+| `pnpm build` | 通过 |
+| `pnpm --filter @anydocs/cli test:package` | 2 / 2 通过，包含本地 tarball 安装及 Studio 启动 |
+| `pnpm release:npm:dry-run` | 四个包全部通过；未上传或发布包 |
+
+完整日志位于本地 `.tmp/release-1.5.0/`。npm 网站与命令行均未登录，尚未核验用户的 npm 发布权限。
+
+## 安全检查限制
+
+功能 PR 的 Semgrep 扫描产生 26 项提示，与基线主分支结果一致（忽略代码行号）。提示涉及 GitHub Actions 引用可变标签，以及 pnpm 供应链配置；本次语言功能未处理这些历史项。上传扫描结果时审计服务器连接失败，最终服务端审计结果不可用。详见 [本次运行](https://github.com/cregis-dev/anydocs/actions/runs/46868742362) 与[主分支基线运行](https://github.com/cregis-dev/anydocs/actions/runs/45535812782)。未修改安全工作流或降低分支保护要求。
