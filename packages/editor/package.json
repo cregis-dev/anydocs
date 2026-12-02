@@ -1,7 +1,6 @@
 {
   "name": "@anydocs/editor",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.5.0",
   "type": "module",
   "repository": {
     "type": "git",
@@ -26,6 +25,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "pnpm clean && pnpm --filter @anydocs/core build && tsc -p tsconfig.json",
+    "prepublishOnly": "pnpm build",
     "typecheck": "pnpm --filter @anydocs/core build && tsc --noEmit -p tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "test": "node --experimental-strip-types --test --test-concurrency=1 tests/**/*.test.ts",
     "contract:update": "node --experimental-strip-types scripts/contract-cli.ts update",
