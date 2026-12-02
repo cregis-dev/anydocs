@@ -125,6 +125,50 @@ test('assertWorkflowStandardMatchesContract accepts workflow definitions missing
   }
 });
 
+test('assertWorkflowStandardMatchesContract stays backward compatible with legacy ["zh", "en"] supportedLanguages while rejecting uncovered enabled languages', async () => {
+  const repoRoot = await createTempRepoRoot();
+
+  try {
+    const legacyConfig = createDefaultProjectConfig({ languages: ['zh', 'en'], defaultLanguage: 'zh' });
+    const legacyPaths = createProjectPathContract(repoRoot, legacyConfig);
+    const legacyDefinition = createWorkflowStandardDefinition({ config: legacyConfig, paths: legacyPaths });
+
+    assert.doesNotThrow(() =>
+      assertWorkflowStandardMatchesContract(
+        {
+          ...legacyDefinition,
+          supportedLanguages: ['zh', 'en'],
+        },
+        { config: legacyConfig, paths: legacyPaths },
+      ),
+    );
+
+    const triLangConfig = createDefaultProjectConfig({
+      languages: ['en', 'zh-Hans', 'zh-Hant'],
+      defaultLanguage: 'en',
+    });
+    const triLangPaths = createProjectPathContract(repoRoot, triLangConfig);
+    const triLangDefinition = createWorkflowStandardDefinition({ config: triLangConfig, paths: triLangPaths });
+
+    assert.deepEqual(triLangDefinition.supportedLanguages, ['zh', 'en', 'zh-Hans', 'zh-Hant']);
+    assert.doesNotThrow(() =>
+      assertWorkflowStandardMatchesContract(triLangDefinition, { config: triLangConfig, paths: triLangPaths }),
+    );
+
+    assert.throws(() =>
+      assertWorkflowStandardMatchesContract(
+        {
+          ...triLangDefinition,
+          supportedLanguages: ['zh', 'en'],
+        },
+        { config: triLangConfig, paths: triLangPaths },
+      ),
+    );
+  } finally {
+    await rm(repoRoot, { recursive: true, force: true });
+  }
+});
+
 test('assessWorkflowForwardCompatibility confirms the same phase 1 standard can be reused across projects', async () => {
   const alphaRepoRoot = await createTempRepoRoot();
   const betaRepoRoot = await createTempRepoRoot();

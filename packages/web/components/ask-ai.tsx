@@ -22,6 +22,7 @@ import {
 } from '@/components/ask-ai-api';
 import { getAskDisclaimerText } from '@/components/ask-ai-shared';
 import { useAskStreamBuffer } from '@/components/use-ask-stream-buffer';
+import { pickLocalizedText } from '@/lib/docs/types';
 
 const AskAIMarkdown = dynamic(() =>
   import('@/components/ask-ai-markdown').then((module) => module.AskAIMarkdown),
@@ -61,14 +62,16 @@ function createMessage(
   };
 }
 
-function createIntroMessage(isZh: boolean): Message {
-  const intro = isZh
-    ? '我是根据 Cregis 文档训练的 AI 助手，可以回答支付引擎、WaaS项目和 API 接入问题。'
-    : 'I am an AI assistant trained on Cregis documentation. Ask me about payments, WaaS projects, and API integration.';
+function createIntroMessage(lang: string): Message {
+  const intro = pickLocalizedText(lang, {
+    zh: '我是根据 Cregis 文档训练的 AI 助手，可以回答支付引擎、WaaS项目和 API 接入问题。',
+    zhHant: '我是根據 Cregis 文檔訓練的 AI 助手，可以回答支付引擎、WaaS 專案和 API 接入問題。',
+    en: 'I am an AI assistant trained on Cregis documentation. Ask me about payments, WaaS projects, and API integration.',
+  });
 
   return createMessage(
     'assistant',
-    `${intro}\n\n${getAskDisclaimerText(isZh)}`,
+    `${intro}\n\n${getAskDisclaimerText(lang)}`,
   );
 }
 
@@ -152,10 +155,10 @@ function SourceCard({
 
 function SourceList({
   citations,
-  isZh,
+  lang,
 }: {
   citations: AskApiCitation[];
-  isZh: boolean;
+  lang: string;
 }) {
   if (citations.length === 0) return null;
   const sourceGroups = groupAskCitationsBySource(citations);
@@ -163,7 +166,7 @@ function SourceList({
   return (
     <div className="mt-6">
       <div className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-fd-muted-foreground">
-        {isZh ? '参考来源' : 'Sources'}
+        {pickLocalizedText(lang, { zh: '参考来源', zhHant: '參考來源', en: 'Sources' })}
       </div>
       <div className="space-y-2">
         {sourceGroups.map((group) => (
@@ -177,35 +180,37 @@ function SourceList({
   );
 }
 
-function IntroCopy({ isZh }: { isZh: boolean }) {
+function IntroCopy({ lang }: { lang: string }) {
   return (
     <div className="mx-auto flex max-w-[28rem] flex-col items-center text-center">
       <Sparkles className="mb-6 size-[72px] text-[#96999d]" strokeWidth={1.6} />
       <h2 className="mb-3 text-[25px] font-bold leading-8 text-[#020304]">Ask AI</h2>
       <p className="max-w-[28rem] text-[15px] leading-[22px] text-[#020304]">
-        {isZh
-          ? '我是根据 Cregis 文档训练的 AI 助手，可以回答支付引擎、WaaS项目和 API 接入问题。'
-          : 'I am trained on Cregis documentation and can answer questions about payments, WaaS projects, and API integration.'}
+        {pickLocalizedText(lang, {
+          zh: '我是根据 Cregis 文档训练的 AI 助手，可以回答支付引擎、WaaS项目和 API 接入问题。',
+          zhHant: '我是根據 Cregis 文檔訓練的 AI 助手，可以回答支付引擎、WaaS 專案和 API 接入問題。',
+          en: 'I am trained on Cregis documentation and can answer questions about payments, WaaS projects, and API integration.',
+        })}
       </p>
     </div>
   );
 }
 
-function LoadingCopy({ isZh }: { isZh: boolean }) {
+function LoadingCopy({ lang }: { lang: string }) {
   return (
     <div className="flex items-center gap-2 text-[15px] leading-[22px] text-[#7c8086]">
       <Sparkles className="size-4 animate-pulse text-[#96999d]" strokeWidth={1.8} />
-      <span>{isZh ? '正在思考...' : 'Thinking...'}</span>
+      <span>{pickLocalizedText(lang, { zh: '正在思考...', zhHant: '正在思考...', en: 'Thinking...' })}</span>
     </div>
   );
 }
 
 function FeedbackControls({
-  isZh,
+  lang,
   message,
   onFeedback,
 }: {
-  isZh: boolean;
+  lang: string;
   message: Message;
   onFeedback: (messageId: string, rating: AskFeedbackRating) => void;
 }) {
@@ -230,8 +235,12 @@ function FeedbackControls({
         type="button"
         onClick={() => onFeedback(message.id, 1)}
         disabled={isSending || isSent}
-        aria-label={isZh ? '这个回答有帮助' : 'This answer was helpful'}
-        title={isZh ? '有帮助' : 'Helpful'}
+        aria-label={pickLocalizedText(lang, {
+          zh: '这个回答有帮助',
+          zhHant: '這個回答有幫助',
+          en: 'This answer was helpful',
+        })}
+        title={pickLocalizedText(lang, { zh: '有帮助', zhHant: '有幫助', en: 'Helpful' })}
         className={buttonClass(1)}
       >
         <ThumbsUp className="size-4" />
@@ -240,15 +249,23 @@ function FeedbackControls({
         type="button"
         onClick={() => onFeedback(message.id, -1)}
         disabled={isSending || isSent}
-        aria-label={isZh ? '这个回答没有帮助' : 'This answer was not helpful'}
-        title={isZh ? '没有帮助' : 'Not helpful'}
+        aria-label={pickLocalizedText(lang, {
+          zh: '这个回答没有帮助',
+          zhHant: '這個回答沒有幫助',
+          en: 'This answer was not helpful',
+        })}
+        title={pickLocalizedText(lang, { zh: '没有帮助', zhHant: '沒有幫助', en: 'Not helpful' })}
         className={buttonClass(-1)}
       >
         <ThumbsDown className="size-4" />
       </button>
       {message.feedbackStatus === 'error' ? (
         <span className="text-red-600">
-          {isZh ? '提交失败，请稍后再试' : 'Could not send feedback. Please try again.'}
+          {pickLocalizedText(lang, {
+            zh: '提交失败，请稍后再试',
+            zhHant: '提交失敗，請稍後再試',
+            en: 'Could not send feedback. Please try again.',
+          })}
         </span>
       ) : null}
     </div>
@@ -259,13 +276,13 @@ function MessageRow({
   message,
   isIntro,
   isLoadingPlaceholder,
-  isZh,
+  lang,
   onFeedback,
 }: {
   message: Message;
   isIntro: boolean;
   isLoadingPlaceholder: boolean;
-  isZh: boolean;
+  lang: string;
   onFeedback: (messageId: string, rating: AskFeedbackRating) => void;
 }) {
   if (message.role === 'assistant' && message.content.length === 0 && !isLoadingPlaceholder) {
@@ -277,7 +294,7 @@ function MessageRow({
   if (isIntro) {
     return (
       <div className="flex min-h-[430px] items-center justify-center px-12 py-10">
-        <IntroCopy isZh={isZh} />
+        <IntroCopy lang={lang} />
       </div>
     );
   }
@@ -296,11 +313,11 @@ function MessageRow({
         ) : message.content.length > 0 ? (
           <>
             <AskAIMarkdown content={message.content} />
-            <SourceList citations={message.citations ?? []} isZh={isZh} />
-            <FeedbackControls isZh={isZh} message={message} onFeedback={onFeedback} />
+            <SourceList citations={message.citations ?? []} lang={lang} />
+            <FeedbackControls lang={lang} message={message} onFeedback={onFeedback} />
           </>
         ) : (
-          <LoadingCopy isZh={isZh} />
+          <LoadingCopy lang={lang} />
         )}
       </div>
     </div>
@@ -313,10 +330,9 @@ export function AskAI({
   endpointBaseUrl,
   lang = 'en',
 }: AskAIProps) {
-  const isZh = lang === 'zh';
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<Message[]>(() => [createIntroMessage(isZh)]);
+  const [messages, setMessages] = useState<Message[]>(() => [createIntroMessage(lang)]);
   const [isLoading, setIsLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -346,9 +362,9 @@ export function AskAI({
     clearBufferedText();
     setIsLoading(false);
     setInput('');
-    setMessages([createIntroMessage(isZh)]);
+    setMessages([createIntroMessage(lang)]);
     sessionIdRef.current = null;
-  }, [clearBufferedText, isZh]);
+  }, [clearBufferedText, lang]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -494,7 +510,11 @@ export function AskAI({
       });
       if (isEmptyAskStreamResponse(payload) && !controller.signal.aborted) {
         throw new Error(
-          isZh ? '流式连接中断，请重试。' : 'The AI stream was interrupted. Please try again.',
+          pickLocalizedText(lang, {
+            zh: '流式连接中断，请重试。',
+            zhHant: '串流連線中斷，請重試。',
+            en: 'The AI stream was interrupted. Please try again.',
+          }),
         );
       }
 
@@ -516,12 +536,18 @@ export function AskAI({
       const message =
         error instanceof Error
           ? error.message
-          : isZh
-            ? '网络请求失败'
-            : 'Network request failed';
+          : pickLocalizedText(lang, {
+              zh: '网络请求失败',
+              zhHant: '網路請求失敗',
+              en: 'Network request failed',
+            });
       replaceMessage(
         assistantMessage.id,
-        isZh ? `暂时无法回答：${message}` : `Unable to answer right now: ${message}`,
+        pickLocalizedText(lang, {
+          zh: `暂时无法回答：${message}`,
+          zhHant: `暫時無法回答：${message}`,
+          en: `Unable to answer right now: ${message}`,
+        }),
       );
     } finally {
       if (abortRef.current === controller) {
@@ -542,14 +568,14 @@ export function AskAI({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title={isZh ? '询问 AI' : 'Ask AI'}
+        title={pickLocalizedText(lang, { zh: '询问 AI', zhHant: '詢問 AI', en: 'Ask AI' })}
         className={
           className ??
           'inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-[color:var(--docs-divider,var(--fd-border))] bg-white px-3 text-[13px] font-medium text-[color:var(--atlas-top-nav-link,var(--fd-primary))] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))] hover:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--atlas-primary,var(--fd-ring))]'
         }
       >
         <Sparkles className="size-4" aria-hidden />
-        <span>{isZh ? '问 AI' : 'Ask AI'}</span>
+        <span>{pickLocalizedText(lang, { zh: '问 AI', zhHant: '問 AI', en: 'Ask AI' })}</span>
       </button>
 
       {open &&
@@ -577,7 +603,9 @@ export function AskAI({
                   className="inline-flex size-7 items-center justify-center rounded-full text-[#96999d] transition hover:bg-black/[0.06] hover:text-[#020304]"
                 >
                   <X className="size-4" />
-                  <span className="sr-only">{isZh ? '关闭' : 'Close'}</span>
+                  <span className="sr-only">
+                    {pickLocalizedText(lang, { zh: '关闭', zhHant: '關閉', en: 'Close' })}
+                  </span>
                 </button>
               </div>
 
@@ -600,7 +628,7 @@ export function AskAI({
                         message.content.length === 0 &&
                         index === messages.length - 1
                       }
-                      isZh={isZh}
+                      lang={lang}
                       onFeedback={handleFeedback}
                     />
                   );
@@ -615,9 +643,11 @@ export function AskAI({
                   <input
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
-                    placeholder={
-                      isZh ? '输入 Cregis 文档问题...' : 'Ask a question about Cregis...'
-                    }
+                    placeholder={pickLocalizedText(lang, {
+                      zh: '输入 Cregis 文档问题...',
+                      zhHant: '輸入 Cregis 文檔問題...',
+                      en: 'Ask a question about Cregis...',
+                    })}
                     className="w-full bg-transparent pr-12 text-[15px] leading-[22px] text-[#020304] placeholder:text-[#96999d] focus-visible:outline-none"
                     autoFocus
                   />
@@ -627,18 +657,20 @@ export function AskAI({
                     className="absolute bottom-4 right-4 inline-flex size-9 items-center justify-center rounded-full bg-[color:var(--atlas-primary,var(--fd-primary))] text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-[rgba(31,195,90,0.4)]"
                   >
                     <ArrowUp className="size-5" />
-                    <span className="sr-only">{isZh ? '发送' : 'Send'}</span>
+                    <span className="sr-only">
+                      {pickLocalizedText(lang, { zh: '发送', zhHant: '發送', en: 'Send' })}
+                    </span>
                   </button>
                 </form>
                 <div className="mt-3 flex items-start justify-between gap-3 px-6 text-center text-[11px] leading-[14px] text-[#96999d]">
-                  <span className="min-w-0 flex-1">{getAskDisclaimerText(isZh)}</span>
+                  <span className="min-w-0 flex-1">{getAskDisclaimerText(lang)}</span>
                   {messages.length > 1 ? (
                     <button
                       type="button"
                       onClick={clearConversation}
                       className="shrink-0 rounded-full border border-black/[0.12] bg-white px-3 py-1.5 text-xs font-medium text-[#020304] transition hover:bg-black/[0.04]"
                     >
-                      {isZh ? '清空' : 'Clear'}
+                      {pickLocalizedText(lang, { zh: '清空', zhHant: '清空', en: 'Clear' })}
                     </button>
                   ) : null}
                 </div>

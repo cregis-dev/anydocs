@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { initializeProject, ValidationError } from '@anydocs/core';
+import { initializeProject, ValidationError, type DocsLang } from '@anydocs/core';
 
 import { formatCliCommand } from '../help.ts';
 import { error, info } from '../output/logger.ts';
@@ -10,8 +10,8 @@ export type InitCommandOptions = {
   targetDir?: string;
   projectId?: string;
   projectName?: string;
-  defaultLanguage?: 'en' | 'zh';
-  languages?: Array<'en' | 'zh'>;
+  defaultLanguage?: DocsLang;
+  languages?: DocsLang[];
   agent?: 'codex' | 'claude-code';
   json?: boolean;
 };

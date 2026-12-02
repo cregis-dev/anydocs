@@ -1,6 +1,12 @@
 import path from 'node:path';
 
-import { importLegacyDocumentation, ValidationError } from '@anydocs/core';
+import {
+  DOCS_LANGUAGES,
+  importLegacyDocumentation,
+  isDocsLang,
+  ValidationError,
+  type DocsLang,
+} from '@anydocs/core';
 
 import { runConvertImportCommand } from './convert-import-command.ts';
 import { formatCliCommand } from '../help.ts';
@@ -26,13 +32,13 @@ export async function runImportCommand(options: ImportCommandOptions): Promise<n
     return 1;
   }
 
-  if (options.lang && options.lang !== 'zh' && options.lang !== 'en') {
+  if (options.lang && !isDocsLang(options.lang)) {
     if (options.json) {
       writeJsonError('import', new Error(`Import failed: unsupported language "${options.lang}".`));
       return 1;
     }
     error(`Import failed: unsupported language "${options.lang}".`);
-    error('Fix: use "zh" or "en" when providing an explicit import language.');
+    error(`Fix: use one of ${DOCS_LANGUAGES.map((lang) => `"${lang}"`).join(', ')} when providing an explicit import language.`);
     return 1;
   }
 
@@ -43,7 +49,7 @@ export async function runImportCommand(options: ImportCommandOptions): Promise<n
     const result = await importLegacyDocumentation({
       repoRoot,
       sourceRoot,
-      lang: options.lang as 'zh' | 'en' | undefined,
+      lang: options.lang as DocsLang | undefined,
     });
 
     if (options.json && !options.convert) {

@@ -5,13 +5,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { resolveRequestDocsSource } from '@/lib/docs/data';
 import { getProjectBuildRoot } from '@/lib/docs/fs';
-import type { DocsLang } from '@/lib/docs/types';
+import { isDocsLang, SUPPORTED_DOCS_LANGUAGES, type DocsLang } from '@/lib/docs/types';
 
 export const runtime = 'nodejs';
-
-function isDocsLang(value: string | null): value is DocsLang {
-  return value === 'en' || value === 'zh';
-}
 
 function buildEmptySearchIndex(lang: DocsLang) {
   return {
@@ -25,7 +21,7 @@ export async function GET(request: NextRequest) {
   if (!isDocsLang(lang)) {
     return NextResponse.json(
       {
-        error: 'Invalid lang. Expected "en" or "zh".',
+        error: `Invalid lang. Expected one of: ${SUPPORTED_DOCS_LANGUAGES.join(', ')}.`,
       },
       { status: 400 },
     );

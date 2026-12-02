@@ -220,33 +220,39 @@ async function copyClaudeCommandTemplates(projectRoot: string, plans: TemplateCo
 
 function createStarterPage(language: DocsLanguage): PageDoc {
   const isEnglish = language === 'en';
+  const isTraditionalChinese = language === 'zh-Hant';
+  const title = isEnglish ? 'Welcome' : isTraditionalChinese ? '歡迎' : '欢迎';
+  const description = isEnglish
+    ? 'Starter page created by anydocs init.'
+    : isTraditionalChinese
+      ? '由 anydocs init 建立的起始頁面。'
+      : '由 anydocs init 创建的起始页面。';
 
   return {
     id: 'welcome',
     lang: language,
     slug: 'welcome',
-    title: isEnglish ? 'Welcome' : '欢迎',
-    description: isEnglish
-      ? 'Starter page created by anydocs init.'
-      : '由 anydocs init 创建的起始页面。',
+    title,
+    description,
     status: 'published',
     content: { version: 1 as const, blocks: [] },
     render: {
-      markdown: isEnglish ? '# Welcome' : '# 欢迎',
-      plainText: isEnglish ? 'Welcome' : '欢迎',
+      markdown: `# ${title}`,
+      plainText: title,
     },
   };
 }
 
 function createStarterNavigation(language: DocsLanguage): NavigationDoc {
   const isEnglish = language === 'en';
+  const isTraditionalChinese = language === 'zh-Hant';
 
   return {
     version: 1,
     items: [
       {
         type: 'section',
-        title: isEnglish ? 'Getting Started' : '开始使用',
+        title: isEnglish ? 'Getting Started' : isTraditionalChinese ? '開始使用' : '开始使用',
         children: [
           {
             type: 'page',

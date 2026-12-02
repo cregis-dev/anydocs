@@ -116,17 +116,49 @@ function getReviewSourceLabel(review: PageReview): string {
   return review.sourceType === 'legacy-import' ? 'Legacy Import' : 'AI Generated';
 }
 
+function createDefaultTopNavLabel(
+  languages: DocsLang[],
+  kind: 'group' | 'link',
+): Partial<Record<DocsLang, string>> {
+  const targetLanguages: DocsLang[] = languages.length > 0 ? languages : ['zh', 'en'];
+  const entries = targetLanguages.map((language) => {
+    if (language === 'en') {
+      return [language, kind === 'group' ? 'New Group' : 'New Link'] as const;
+    }
+    if (language === 'zh-Hant') {
+      return [language, kind === 'group' ? '新分組' : '新連結'] as const;
+    }
+    return [language, kind === 'group' ? '新分组' : '新链接'] as const;
+  });
+
+  return Object.fromEntries(entries) as Partial<Record<DocsLang, string>>;
+}
+
+function formatTopNavLabelFieldTitle(language: DocsLang): string {
+  if (language === 'zh') return 'Label (ZH)';
+  if (language === 'en') return 'Label (EN)';
+  return `Label (${language})`;
+}
+
 function getTopNavLabelValue(item: ProjectSiteTopNavItem, language: DocsLang): string {
   return typeof item.label === 'string' ? item.label : item.label[language] ?? '';
 }
 
-function setTopNavLabelValue(item: ProjectSiteTopNavItem, language: DocsLang, value: string): ProjectSiteTopNavItem {
+function setTopNavLabelValue(
+  item: ProjectSiteTopNavItem,
+  language: DocsLang,
+  value: string,
+  enabledLanguages: DocsLang[],
+): ProjectSiteTopNavItem {
+  const baseLanguages: DocsLang[] = enabledLanguages.length > 0 ? enabledLanguages : ['zh', 'en'];
   const nextLabel =
     typeof item.label === 'string'
-      ? {
-          zh: language === 'zh' ? value : item.label,
-          en: language === 'en' ? value : item.label,
-        }
+      ? Object.fromEntries(
+          Array.from(new Set([...baseLanguages, language])).map((lang) => [
+            lang,
+            lang === language ? value : item.label,
+          ]),
+        )
       : { ...item.label, [language]: value };
 
   return {
@@ -925,7 +957,7 @@ function ProjectSettingsContent({
                       id: createTopNavItemId('group', project.topNavItems.length),
                       type: 'nav-group',
                       groupId: navGroupOptions[0]?.id ?? '',
-                      label: { zh: '新分组', en: 'New Group' },
+                      label: createDefaultTopNavLabel(project.languages, 'group'),
                     },
                   ],
                 })
@@ -947,7 +979,7 @@ function ProjectSettingsContent({
                       type: 'external',
                       href: 'https://',
                       openInNewTab: true,
-                      label: { zh: '新链接', en: 'New Link' },
+                      label: createDefaultTopNavLabel(project.languages, 'link'),
                     },
                   ],
                 })
@@ -1048,30 +1080,22 @@ function ProjectSettingsContent({
                   </div>
 
                   <div className="grid gap-3 md:grid-cols-2">
-                    <div>
-                      <div className="mb-1 text-xs text-fd-muted-foreground">Label (ZH)</div>
-                      <Input
-                        value={getTopNavLabelValue(item, 'zh')}
-                        onChange={(e) => {
-                          const next = [...project.topNavItems];
-                          next[index] = setTopNavLabelValue(item, 'zh', e.target.value);
-                          onProjectChange({ topNavItems: next });
-                        }}
-                        placeholder="指南"
-                      />
-                    </div>
-                    <div>
-                      <div className="mb-1 text-xs text-fd-muted-foreground">Label (EN)</div>
-                      <Input
-                        value={getTopNavLabelValue(item, 'en')}
-                        onChange={(e) => {
-                          const next = [...project.topNavItems];
-                          next[index] = setTopNavLabelValue(item, 'en', e.target.value);
-                          onProjectChange({ topNavItems: next });
-                        }}
-                        placeholder="Guides"
-                      />
-                    </div>
+                    {(project.languages.length > 0 ? project.languages : (['zh', 'en'] as DocsLang[])).map((language) => (
+                      <div key={language}>
+                        <div className="mb-1 text-xs text-fd-muted-foreground">
+                          {formatTopNavLabelFieldTitle(language)}
+                        </div>
+                        <Input
+                          value={getTopNavLabelValue(item, language)}
+                          onChange={(e) => {
+                            const next = [...project.topNavItems];
+                            next[index] = setTopNavLabelValue(item, language, e.target.value, project.languages);
+                            onProjectChange({ topNavItems: next });
+                          }}
+                          placeholder={language === 'en' ? 'Guides' : '指南'}
+                        />
+                      </div>
+                    ))}
                   </div>
 
                   {item.type === 'nav-group' ? (

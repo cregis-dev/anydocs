@@ -1,6 +1,14 @@
-export const DOCS_LANGUAGES = ['zh', 'en'] as const;
+export const DOCS_LANGUAGES = ['zh', 'en', 'zh-Hans', 'zh-Hant'] as const;
 
 export type DocsLang = (typeof DOCS_LANGUAGES)[number];
+
+export function isChineseDocsLang(value: string): value is 'zh' | 'zh-Hans' | 'zh-Hant' {
+  return value === 'zh' || value === 'zh-Hans' || value === 'zh-Hant';
+}
+
+export function isTraditionalChineseDocsLang(value: string): value is 'zh-Hant' {
+  return value === 'zh-Hant';
+}
 
 export const PAGE_STATUSES = ['draft', 'in_review', 'published'] as const;
 

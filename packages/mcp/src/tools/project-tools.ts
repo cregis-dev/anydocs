@@ -28,6 +28,7 @@ import {
   ValidationError,
   setProjectLanguages,
   validateProjectContract,
+  type DocsLang,
   type PreviewSessionRecord,
 } from '@anydocs/core';
 
@@ -781,7 +782,8 @@ export const projectTools: ToolDefinition[] = [
         languages: {
           type: 'array',
           items: { type: 'string' },
-          description: 'New list of enabled language codes (e.g. ["en", "zh"]). Existing page and navigation files are preserved.',
+          description:
+            'New list of enabled language codes (e.g. ["en", "zh-Hans", "zh-Hant"]). Existing page and navigation files are preserved.',
         },
         defaultLanguage: {
           type: 'string',
@@ -827,8 +829,8 @@ export const projectTools: ToolDefinition[] = [
         }
         return setProjectLanguages({
           projectRoot,
-          languages: languages as Array<'en' | 'zh'>,
-          ...(defaultLanguage ? { defaultLanguage: defaultLanguage as 'en' | 'zh' } : {}),
+          languages: languages as DocsLang[],
+          ...(defaultLanguage ? { defaultLanguage: defaultLanguage as DocsLang } : {}),
         });
       });
     },

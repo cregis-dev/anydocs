@@ -6,7 +6,7 @@ import type { OpenApiOperation, ResolvedSchema, TryItAuth } from '@anydocs/core'
 
 import { synthesizeExample } from '@/components/docs/openapi/schema-example';
 import { cn } from '@/lib/utils';
-import type { DocsLang } from '@/lib/docs/types';
+import { pickLocalizedText, type DocsLang } from '@/lib/docs/types';
 
 type SchemaDict = Record<string, ResolvedSchema>;
 
@@ -33,7 +33,8 @@ export function TryItPanel({
   schemas: SchemaDict;
   auth: TryItAuth;
 }) {
-  const t = (zh: string, en: string) => (lang === 'zh' ? zh : en);
+  const t = (zh: string, en: string, zhHant?: string) =>
+    pickLocalizedText(lang, { zh, zhHant: zhHant ?? zh, en });
 
   const initialParams = useMemo(() => {
     const map: Record<string, string> = {};
@@ -94,7 +95,7 @@ export function TryItPanel({
       try {
         parsedBody = JSON.parse(bodyText);
       } catch {
-        setClientError(t('请求体不是合法 JSON', 'Request body is not valid JSON'));
+        setClientError(t('请求体不是合法 JSON', 'Request body is not valid JSON', '請求體不是合法 JSON'));
         return;
       }
     }
@@ -131,7 +132,7 @@ export function TryItPanel({
 
   return (
     <section className="rounded-xl border border-[color:var(--fd-border)] bg-[color:var(--fd-card,white)] p-4 shadow-sm">
-      <h2 className="mb-3 text-[15px] font-semibold text-fd-foreground">{t('在线测试', 'Try it')}</h2>
+      <h2 className="mb-3 text-[15px] font-semibold text-fd-foreground">{t('在线测试', 'Try it', '線上測試')}</h2>
 
       {/* 鉴权输入：仅内置 apiKey/bearer/basic 显示；signed 走服务端，none 无 */}
       {auth.type === 'apiKey' ? (
@@ -160,7 +161,11 @@ export function TryItPanel({
       ) : null}
       {auth.type === 'signed' ? (
         <p className="mb-3 text-[12px] text-fd-muted-foreground">
-          {t('该接口由服务端签名，无需在此填写密钥。', 'This endpoint is signed server-side; no key needed here.')}
+          {t(
+            '该接口由服务端签名，无需在此填写密钥。',
+            'This endpoint is signed server-side; no key needed here.',
+            '該介面由服務端簽名，無需在此填寫金鑰。',
+          )}
         </p>
       ) : null}
 
@@ -184,7 +189,7 @@ export function TryItPanel({
 
       {operation.requestBody ? (
         <div className="mb-3 space-y-1">
-          <label className={labelClass}>{t('请求体 (JSON)', 'Request body (JSON)')}</label>
+          <label className={labelClass}>{t('请求体 (JSON)', 'Request body (JSON)', '請求體 (JSON)')}</label>
           <textarea
             className={cn(inputClass, 'min-h-[160px] leading-5')}
             value={bodyText}
@@ -200,7 +205,7 @@ export function TryItPanel({
         disabled={loading}
         className="inline-flex items-center rounded-lg bg-fd-foreground px-3.5 py-1.5 text-[13px] font-medium text-fd-background transition hover:opacity-90 disabled:opacity-50"
       >
-        {loading ? t('发送中…', 'Sending…') : t('发送请求', 'Send')}
+        {loading ? t('发送中…', 'Sending…', '發送中…') : t('发送请求', 'Send', '發送請求')}
       </button>
 
       {clientError ? <p className="mt-2 text-[12px] text-red-600">{clientError}</p> : null}

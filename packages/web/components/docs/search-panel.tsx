@@ -22,6 +22,7 @@ import {
   loadPreferredReaderSearchIndex,
   searchReaderIndex,
 } from "@/lib/docs/search";
+import type { DocsLang } from "@/lib/docs/types";
 import { cn } from "@/lib/utils";
 
 const subscribeToHydration = () => () => {};
@@ -141,7 +142,7 @@ export function SearchPanel({
   shortcutClassName,
   resultsClassName,
 }: {
-  lang: "zh" | "en";
+  lang: DocsLang;
   findHref?: string;
   indexHref?: string;
   triggerLabel?: string;

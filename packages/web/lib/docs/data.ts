@@ -152,7 +152,7 @@ export async function getPublishedSiteNavigation(
       id: 'api-reference',
       type: 'external',
       href: referenceHref,
-      label: { en: 'API Reference', zh: 'API 参考' },
+      label: { en: 'API Reference', zh: 'API 参考', 'zh-Hans': 'API 参考', 'zh-Hant': 'API 參考' },
     });
   }
 

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 
 import { ValidationError } from '../errors/validation-error.ts';
-import { PAGE_STATUSES } from '../types/docs.ts';
+import { DOCS_LANGUAGES, PAGE_STATUSES } from '../types/docs.ts';
 import type {
   WorkflowStandardDefinition,
   WorkflowStandardExport,
@@ -423,6 +423,32 @@ export async function readWorkflowStandardDefinition(workflowFile: string): Prom
   }
 }
 
+function hasCompatibleSupportedLanguages(
+  persisted: WorkflowStandardDefinition['supportedLanguages'],
+  expected: WorkflowStandardDefinition['supportedLanguages'],
+  enabledLanguages: ProjectContract['config']['languages'],
+): boolean {
+  const expectedSet = new Set<string>(expected);
+  const persistedSet = new Set<string>(persisted);
+  if (persistedSet.size !== persisted.length) {
+    return false;
+  }
+
+  for (const language of persisted) {
+    if (!expectedSet.has(language)) {
+      return false;
+    }
+  }
+
+  for (const language of enabledLanguages) {
+    if (!persistedSet.has(language)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function assertWorkflowStandardMatchesContract(
   definition: WorkflowStandardDefinition,
   contract: ProjectContract,
@@ -432,15 +458,22 @@ export function assertWorkflowStandardMatchesContract(
   const comparableExpected = toComparableWorkflowDefinition(expected);
   const comparablePersistedCore = {
     ...comparablePersisted,
+    supportedLanguages: undefined,
     sourceFiles: undefined,
   };
   const comparableExpectedCore = {
     ...comparableExpected,
+    supportedLanguages: undefined,
     sourceFiles: undefined,
   };
 
   if (
     JSON.stringify(comparablePersistedCore) !== JSON.stringify(comparableExpectedCore) ||
+    !hasCompatibleSupportedLanguages(
+      comparablePersisted.supportedLanguages,
+      comparableExpected.supportedLanguages,
+      contract.config.languages,
+    ) ||
     !hasCompatibleSourceFiles(comparablePersisted.sourceFiles, comparableExpected.sourceFiles)
   ) {
     throw createWorkflowValidationError(
@@ -463,7 +496,7 @@ export function createWorkflowStandardDefinition(
     projectContractVersion: contract.config.version,
     localFirst: true,
     uiIndependent: true,
-    supportedLanguages: ['zh', 'en'],
+    supportedLanguages: [...DOCS_LANGUAGES],
     enabledLanguages: contract.config.languages,
     publicationStatuses: [...PAGE_STATUSES],
     publishedStatuses: ['published'],

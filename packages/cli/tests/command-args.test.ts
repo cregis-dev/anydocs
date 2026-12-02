@@ -144,6 +144,24 @@ test('parseCreateProjectCommandArgs accepts positional and named init arguments'
       agent: 'codex',
     },
   );
+
+  assert.deepEqual(
+    parseCreateProjectCommandArgs([
+      'fixtures/product-manual',
+      '--default-language',
+      'en',
+      '--languages',
+      'en,zh-Hans,zh-Hant',
+    ]),
+    {
+      targetDir: 'fixtures/product-manual',
+      projectId: undefined,
+      projectName: undefined,
+      defaultLanguage: 'en',
+      languages: ['en', 'zh-Hans', 'zh-Hant'],
+      agent: undefined,
+    },
+  );
 });
 
 test('parseCreateProjectCommandArgs rejects unsupported agent values', () => {

@@ -39,16 +39,24 @@ export function createAskMessage(
 
 export function getDocumentationName(
   documentationName: string | undefined,
-  isZh: boolean,
+  langOrIsZh: boolean | string,
 ): string {
   const name = documentationName?.trim();
   if (name && name.length > 0) {
     return name;
   }
+  if (langOrIsZh === 'zh-Hant') {
+    return '當前文檔';
+  }
+  const isZh = langOrIsZh === true || langOrIsZh === 'zh' || langOrIsZh === 'zh-Hans';
   return isZh ? '当前文档' : 'this documentation';
 }
 
-export function getAskDisclaimerText(isZh: boolean): string {
+export function getAskDisclaimerText(langOrIsZh: boolean | string): string {
+  if (langOrIsZh === 'zh-Hant') {
+    return 'Cregis AI 助手僅根據文檔提供說明、範例程式碼和排查建議，不會代表您呼叫 API 或操作帳戶。生產使用前請自行審核、測試並確認所有程式碼與業務邏輯。';
+  }
+  const isZh = langOrIsZh === true || langOrIsZh === 'zh' || langOrIsZh === 'zh-Hans';
   return isZh
     ? 'Cregis AI 助手仅根据文档提供说明、示例代码和排查建议，不会代表您调用 API 或操作账户。生产使用前请自行审核、测试并确认所有代码与业务逻辑。'
     : 'Cregis AI Assistant only provides documentation-based guidance, code examples, and troubleshooting suggestions. It will not call APIs or operate accounts for you. Review, test, and verify all code and business logic before production use.';

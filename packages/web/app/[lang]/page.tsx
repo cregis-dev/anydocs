@@ -18,7 +18,7 @@ import {
   buildPublishedAbsoluteUrl,
   resolveDocsLocale,
 } from "@/lib/docs/seo";
-import type { DocsLang } from "@/lib/docs/types";
+import { pickLocalizedText, type DocsLang } from "@/lib/docs/types";
 import { ClassicDocsLanding } from "@/components/docs/classic-docs-landing";
 import { getDocsUiCopy } from "@/components/docs/docs-ui-copy";
 import { findFirstNavPageId } from "@/lib/docs/nav";
@@ -101,9 +101,11 @@ export default async function Page({
     <div className="mx-auto max-w-3xl px-6 py-10">
       <h1 className="text-2xl font-semibold">{copy.common.docs}</h1>
       <p className="mt-2 text-sm text-fd-muted-foreground">
-        {docsLang === "zh"
-          ? "请从左侧目录中选择一个页面。"
-          : "Select a document from the sidebar."}
+        {pickLocalizedText(docsLang, {
+          zh: "请从左侧目录中选择一个页面。",
+          zhHant: "請從左側目錄中選擇一個頁面。",
+          en: "Select a document from the sidebar.",
+        })}
       </p>
     </div>
   );
@@ -145,10 +147,11 @@ export async function generateMetadata({
   );
   const canonical = buildPublishedAbsoluteUrl(siteUrl, lang);
   const copy = getDocsUiCopy(lang);
-  const description =
-    lang === "zh"
-      ? `浏览 ${siteTitle} 的已发布${copy.common.docs}。`
-      : `Browse published documentation for ${siteTitle}.`;
+  const description = pickLocalizedText(lang, {
+    zh: `浏览 ${siteTitle} 的已发布${copy.common.docs}。`,
+    zhHant: `瀏覽 ${siteTitle} 的已發布${copy.common.docs}。`,
+    en: `Browse published documentation for ${siteTitle}.`,
+  });
 
   return {
     title: siteTitle,

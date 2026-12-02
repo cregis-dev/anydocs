@@ -4,11 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { Check, ChevronUp } from 'lucide-react';
+import type { DocsLang } from '@/lib/docs/types';
 
-type Lang = 'zh' | 'en';
+type Lang = DocsLang;
 
 function detectLang(pathname: string): Lang {
-  if (pathname.startsWith('/en/')) return 'en';
+  if (pathname === '/zh-Hans' || pathname.startsWith('/zh-Hans/')) return 'zh-Hans';
+  if (pathname === '/zh-Hant' || pathname.startsWith('/zh-Hant/')) return 'zh-Hant';
+  if (pathname === '/en' || pathname.startsWith('/en/')) return 'en';
   return 'zh';
 }
 
@@ -24,7 +27,7 @@ function getApiSourceRouteSlug(sourceId: string) {
 
 function getReferenceTargetPath(pathname: string, target: Lang) {
   const normalized = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  const match = normalized.match(/^\/(?:zh|en)\/reference\/([^/]+)$/);
+  const match = normalized.match(/^\/(?:zh-Hans|zh-Hant|zh|en)\/reference\/([^/]+)$/);
   if (!match) {
     return null;
   }
@@ -45,9 +48,13 @@ function getTargetPath(pathname: string, target: Lang): string {
     return referenceTarget;
   }
 
+  if (normalized.startsWith('/zh-Hans/')) return normalized.replace(/^\/zh-Hans\//, `/${target}/`);
+  if (normalized.startsWith('/zh-Hant/')) return normalized.replace(/^\/zh-Hant\//, `/${target}/`);
   if (normalized.startsWith('/zh/')) return normalized.replace(/^\/zh\//, `/${target}/`);
   if (normalized.startsWith('/en/')) return normalized.replace(/^\/en\//, `/${target}/`);
-  if (normalized === '/zh' || normalized === '/en') return `/${target}`;
+  if (normalized === '/zh-Hans' || normalized === '/zh-Hant' || normalized === '/zh' || normalized === '/en') {
+    return `/${target}`;
+  }
   return `/${target}`;
 }
 
@@ -122,6 +129,8 @@ export function LangThemeDock() {
       [
         { id: 'en' as const, label: 'English', flag: '🇺🇸' },
         { id: 'zh' as const, label: '简体中文', flag: '🇨🇳' },
+        { id: 'zh-Hans' as const, label: '简体中文', flag: '🇨🇳' },
+        { id: 'zh-Hant' as const, label: '繁體中文', flag: '🇭🇰' },
       ] satisfies Array<{ id: Lang; label: string; flag: string }>,
     [],
   );

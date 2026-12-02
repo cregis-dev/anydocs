@@ -40,6 +40,10 @@ export function resolveDocsLocale(lang: string): string {
   switch (lang) {
     case 'zh':
       return 'zh-CN';
+    case 'zh-Hans':
+      return 'zh-Hans';
+    case 'zh-Hant':
+      return 'zh-Hant';
     default:
       return lang;
   }
