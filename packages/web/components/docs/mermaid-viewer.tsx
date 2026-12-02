@@ -31,7 +31,7 @@ export function MermaidViewer({ code }: MermaidViewerProps) {
         mermaid.initialize({
           startOnLoad: false,
           theme: isDarkMode ? 'dark' : 'neutral',
-          securityLevel: 'loose',
+          securityLevel: 'strict',
           fontFamily: 'inherit',
           flowchart: {
             htmlLabels: false,

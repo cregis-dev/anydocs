@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Determine Node version
         id: node-version
@@ -47,7 +47,7 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ steps.node-version.outputs.value }}
           cache: "npm"
@@ -71,7 +71,7 @@ jobs:
         shard: [1, 2, 3, 4]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Determine Node version
         id: node-version
@@ -85,13 +85,13 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ steps.node-version.outputs.value }}
           cache: "npm"
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('**/package-lock.json') }}
@@ -106,11 +106,13 @@ jobs:
         run: npx playwright install --with-deps chromium # Replace with BROWSER_INSTALL
 
       - name: Run tests (shard ${{ matrix.shard }}/4)
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4 # Replace with TEST_CMD + shard args
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+        run: npm run test:e2e -- --shard="$TEST_SHARD/4" # Replace with TEST_CMD + shard args
 
       - name: Upload test results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-results-${{ matrix.shard }}
           path: |
@@ -128,7 +130,7 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'schedule'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Determine Node version
         id: node-version
@@ -142,14 +144,14 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ steps.node-version.outputs.value }}
           cache: "npm"
 
       # Frontend/Fullstack only — remove this step for backend-only stacks
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright # Replace with BROWSER_CACHE_PATH
           key: ${{ runner.os }}-playwright-${{ hashFiles('**/package-lock.json') }}
@@ -175,7 +177,7 @@ jobs:
 
       - name: Upload burn-in failure artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: burn-in-failures
           path: |
@@ -192,20 +194,23 @@ jobs:
 
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
 
       - name: Generate summary
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+          BURN_IN_RESULT: ${{ needs.burn-in.result }}
         run: |
           echo "## Test Execution Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- **Status**: ${{ needs.test.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Burn-in**: ${{ needs.burn-in.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: $TEST_RESULT" >> $GITHUB_STEP_SUMMARY
+          echo "- **Burn-in**: $BURN_IN_RESULT" >> $GITHUB_STEP_SUMMARY
           echo "- **Shards**: 4" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
-          if [ "${{ needs.burn-in.result }}" == "failure" ]; then
+          if [ "$BURN_IN_RESULT" == "failure" ]; then
             echo "⚠️ **Flaky tests detected** - Review burn-in artifacts" >> $GITHUB_STEP_SUMMARY
           fi
 
@@ -246,7 +251,7 @@ jobs:
 #   test:
 #     runs-on: ubuntu-latest
 #     steps:
-#       - uses: actions/checkout@v4
+#       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 #       # Fixed command — not derived from inputs
 #       - name: Install dependencies
 #         run: npm ci
@@ -280,7 +285,7 @@ jobs:
 #   run-tests:
 #     runs-on: ubuntu-latest
 #     steps:
-#       - uses: actions/checkout@v4
+#       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 #       # ✅ SAFE — input is DATA interpolated into a fixed command
 #       - name: Run selected tests
 #         env:

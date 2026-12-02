@@ -7,6 +7,9 @@ const shouldStaticExport =
 
 const nextConfig = {
   reactStrictMode: true,
+  // CLI Studio and preview bind to the numeric loopback host. Keep dev-resource
+  // cross-origin protection enabled and allow only this local origin alias.
+  allowedDevOrigins: ['127.0.0.1'],
   env: {
     NEXT_PUBLIC_ANYDOCS_ASK_URL: process.env.NEXT_PUBLIC_ANYDOCS_ASK_URL ?? '',
   },

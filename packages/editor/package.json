@@ -40,7 +40,6 @@
     "@udecode/plate-heading": "^49.0.0",
     "@udecode/plate-horizontal-rule": "^49.0.0",
     "@udecode/plate-list": "^49.0.0",
-    "@udecode/plate-media": "^49.0.0",
     "@udecode/plate-table": "^49.0.0"
   },
   "peerDependencies": {

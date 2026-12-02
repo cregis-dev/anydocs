@@ -8,3 +8,40 @@ packages:
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+
+# Supply-chain policies require the pinned pnpm 10 version.
+minimumReleaseAge: 10080
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
+packageManagerStrictVersion: true
+
+# Apply the reviewed critical Windows command-injection fix without waiting seven days.
+# https://github.com/advisories/GHSA-ghv9-86vm-4v8m
+minimumReleaseAgeExclude:
+  - cross-spawn@7.1.0
+
+# New resolver line retains provenance instead of installing the older untrusted release.
+overrides:
+  eslint-import-resolver-typescript@3: ^4.4.5
+  # Preserve the existing React compiler diagnostics while applying runtime security patches.
+  eslint-plugin-react-hooks: 7.0.1
+  # Security floors for transitive ranges retained by older parent packages.
+  brace-expansion@<1.1.21: ^1.1.22
+  cross-spawn@7.0: 7.1.0
+  esbuild@0.27: ^0.28.2
+  flatted@<3.4.2: ^3.4.4
+  js-yaml@4: ^4.3.2
+  lodash@4: ^4.18.1
+  nanoid@3: ^3.3.20
+  nanoid@5: ^5.1.16
+  '@humanfs/node@0.16': ^0.16.8
+  postcss@8: ^8.5.33
+  postcss-selector-parser@6: ^6.1.6
+  source-map-js@1: ^1.2.4
+  undici@7: ^7.30.2
+  yaml@2: ^2.9.1
+
+# Only the reviewed native binary installer may execute dependency build scripts.
+onlyBuiltDependencies:
+  - esbuild@0.28.2
+strictDepBuilds: true

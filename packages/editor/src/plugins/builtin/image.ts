@@ -1,11 +1,11 @@
 // =============================================================================
 // Builtin plugin: image (Story 6.4)
 // -----------------------------------------------------------------------------
-// Plate plugin from @udecode/plate-media owns the `img` element type.
+// The local image plugin owns the `img` element type without video dependencies.
 // =============================================================================
 
 import type { ImageBlock } from '@anydocs/core';
-import { ImagePlugin as PlateImagePlugin } from '@udecode/plate-media/react';
+import { PlateImagePlugin } from './image-plate-plugin.ts';
 
 import type { EditorPlugin } from '../../../contract/public-api.ts';
 import { PLATE_IMAGE } from '../../converters/element-types.ts';

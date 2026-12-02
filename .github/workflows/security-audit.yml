@@ -9,6 +9,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   AUDIT_SERVER: ${{ vars.AUDIT_SERVER_URL }}
   AUDIT_TASK_ID: "${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}"
@@ -21,7 +24,7 @@ jobs:
     
     steps:
     - name: Check out repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Validate audit service configuration
       run: |
@@ -32,16 +35,33 @@ jobs:
         fi
 
     - name: Run Semgrep scan
+      id: semgrep
+      continue-on-error: true # Preserve/upload diagnostics, then enforce the result below.
       run: |
         set -euo pipefail
         echo "Running Semgrep scan..."
-        SEMGREP_REDACT_CODE=true semgrep scan --config auto . 2>&1 | tee semgrep_report.txt
+        semgrep --version
+        SEMGREP_REDACT_CODE=true semgrep scan --config auto --error --strict \
+          --json-output=semgrep_report.json . 2>&1 | tee semgrep_report.txt
+
+    - name: Preserve scan report
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: security-scan-${{ github.run_id }}-${{ github.run_attempt }}
+        path: |
+          semgrep_report.txt
+          semgrep_report.json
+        if-no-files-found: error
+        retention-days: 14
         
     - name: Upload scan results
       run: |
         set -euo pipefail
         echo "Uploading scan results..."
         curl --fail --silent --show-error \
+          --connect-timeout 10 --max-time 60 \
+          --retry 3 --retry-connrefused --retry-delay 3 --retry-max-time 120 \
           -X POST "$AUDIT_SERVER/upload-and-audit/" \
           -F "file=@semgrep_report.txt" \
           -F "additional_param=$AUDIT_TASK_ID" \
@@ -59,6 +79,7 @@ jobs:
           echo "Polling attempt $i..."
           
           curl --fail --silent --show-error \
+            --connect-timeout 10 --max-time 60 \
             -X POST "$AUDIT_SERVER/audit-status/" \
             -F "task_id=$AUDIT_TASK_ID" \
             -o auditResponse.json
@@ -79,4 +100,10 @@ jobs:
           sleep 60
         done
         echo "Audit status polling timed out."
+        exit 1
+
+    - name: Enforce Semgrep result
+      if: always() && steps.semgrep.outcome != 'success'
+      run: |
+        echo "::error::Semgrep reported findings or a scan failure. See the preserved security-scan artifact."
         exit 1
