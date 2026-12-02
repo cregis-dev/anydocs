@@ -242,6 +242,9 @@ test('packed cli tarball installs and starts Studio with packed core dependency'
       ],
       tempRoot,
     );
+    // Workspace overrides do not reach npm consumers. Audit the actual packed
+    // dependency graph as well as checking that the installed CLI starts.
+    await runCommand('npm', ['audit', '--audit-level=low'], tempRoot);
     await runCommand('node', ['node_modules/.bin/anydocs', 'init', 'docs', '--languages', 'en', '--default-language', 'en'], tempRoot);
 
     const spawned = spawnCommand('node', ['node_modules/.bin/anydocs', 'studio', 'docs', '--no-open', '--json'], tempRoot);

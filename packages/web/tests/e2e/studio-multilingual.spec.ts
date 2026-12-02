@@ -238,6 +238,22 @@ for (const scenario of [
         await page.getByRole('menuitem', { name: '繁體中文', exact: true }).click();
         await expect(page).toHaveURL(/\/zh-Hant\/translated-guide-hant\/?$/);
         await expect(page.getByRole('heading', { name: '錢包指南 Translation', exact: true })).toBeVisible();
+
+        // Render actual exported diagrams after the security dependency upgrade.
+        // A document-level init directive must not downgrade the host security mode.
+        await page.addInitScript(() => {
+          (window as Window & { anydocsSecurityProbe?: () => void }).anydocsSecurityProbe = () => {
+            document.documentElement.dataset.securityProbe = 'executed';
+          };
+        });
+        await page.goto(`${server.origin}/en/diagram-security/`);
+        await expect(page.locator('.mermaid-wrapper svg')).toHaveCount(2);
+        await expect(page.locator('.mermaid-wrapper').first()).toContainText('Wallet');
+        await expect(page.locator('.mermaid-wrapper [onerror], .mermaid-wrapper script')).toHaveCount(0);
+        // Mermaid retains a styling class even when strict mode disables the
+        // callback. Exercise the node and assert that no code actually runs.
+        await page.locator('.mermaid-wrapper').nth(1).locator('g.node').first().click();
+        await expect(page.locator('html')).not.toHaveAttribute('data-security-probe', 'executed');
       } else {
         // Exercise actual OpenAPI routes, rather than only a two-language page fixture.
         await page.goto(`${server.origin}/zh-Hans/reference/wallet-api/listWallets/`);

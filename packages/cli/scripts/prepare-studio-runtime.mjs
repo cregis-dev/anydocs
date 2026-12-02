@@ -17,8 +17,11 @@ const sharedEntries = [
   'utils',
   'next.config.mjs',
   'postcss.config.mjs',
-  'tailwind.config.mjs',
 ];
+
+// The runtime uses Tailwind 4's CSS configuration in app/globals.css. It never
+// loads the legacy JS config; shipping that file also required unused plugins
+// whose exact transitive dependencies bypass the workspace security overrides.
 
 const studioCopiedEntries = [...sharedEntries];
 const docsCopiedEntries = [...sharedEntries, 'scripts'];

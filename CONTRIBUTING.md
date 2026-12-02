@@ -17,12 +17,14 @@ The current collaboration model should stay lightweight:
 ## Prerequisites
 
 - Node.js 22.x
-- pnpm 9.x
+- pnpm 10.34.9 (use the version pinned in `packageManager`)
 - Playwright Chromium installed locally when you need browser acceptance coverage
 
 Recommended setup:
 
 ```bash
+corepack enable
+corepack install
 pnpm install
 pnpm --filter @anydocs/web exec playwright install chromium
 ```
@@ -91,6 +93,11 @@ pnpm lint
 pnpm typecheck
 pnpm test
 ```
+
+The repository pins pnpm 10.34.9 and enforces dependency source, provenance, release-age,
+and install-script policies in `pnpm-workspace.yaml`. Use that version for child commands
+as well as the initial install. CI and Release also run `pnpm audit --audit-level low`.
+Review narrowly scoped security-patch exceptions and transitive overrides when updating dependencies.
 
 Also run this when your change touches `packages/web`, Studio, reader routes, local APIs, build/preview flows, or other user-facing authoring behavior:
 

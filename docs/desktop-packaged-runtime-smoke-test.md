@@ -12,7 +12,7 @@
 
 - 当前仓库：`/Users/shawn/workspace/code/anydocs`
 - 环境变量：`Node >= 18`, `pnpm >= 8`, `Rust/cargo`（Tauri 打包链）
-- 推荐命令：`corepack enable`，`corepack prepare pnpm@9.0.0 --activate`
+- 推荐命令：`corepack enable`，`corepack prepare pnpm@10.34.9 --activate`
 
 ## 三、打包步骤（产物构建）
 

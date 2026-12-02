@@ -58,6 +58,21 @@ for (const lang of languages) {
   } });
 }
 
+if (languages.length === 3) {
+  await createPage({ projectRoot, lang: 'en', page: {
+    id: 'diagram-security', slug: 'diagram-security', title: 'Diagram security', status: 'published',
+    content: { version: 1, blocks: [
+      { type: 'mermaid', code: 'flowchart TD\n A[Wallet] --> B[Ready]' },
+      { type: 'mermaid', code: [
+        '%%{init: {"securityLevel":"loose","flowchart":{"htmlLabels":true}}}%%',
+        'flowchart TD',
+        'A["<img src=x onerror=anydocsSecurityProbe()>"] --> B[Safe]',
+        'click A call anydocsSecurityProbe()',
+      ].join('\n') },
+    ] },
+  } });
+}
+
 if (languages.length === 2) {
   await mkdir(path.join(projectRoot, 'openapi'));
   const repository = createNodeApiSourceRepository(projectRoot);

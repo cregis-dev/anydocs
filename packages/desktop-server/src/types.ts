@@ -1,4 +1,5 @@
 import type { Server } from 'node:http';
+import type { DocsLang, ProjectContract, ProjectSiteTopNavItem } from '../../core/dist/index.js';
 
 export type {
   ApiSourceDoc,
@@ -32,8 +33,8 @@ export type DesktopServerResponse<T> =
 
 export type StudioProjectSettingsPatch = {
   name?: string;
-  languages?: import('../../core/dist/index.js').DocsLang[];
-  defaultLanguage?: import('../../core/dist/index.js').DocsLang;
+  languages?: DocsLang[];
+  defaultLanguage?: DocsLang;
   site?: {
     theme?: {
       id?: string;
@@ -57,7 +58,7 @@ export type StudioProjectSettingsPatch = {
       codeTheme?: 'github-light' | 'github-dark';
     };
     navigation?: {
-      topNav?: import('../../core/dist/index.js').ProjectSiteTopNavItem[];
+      topNav?: ProjectSiteTopNavItem[];
     };
   };
   build?: {
@@ -74,13 +75,13 @@ export type StudioProjectCreateInput = {
   projectPath: string;
   projectId?: string;
   projectName?: string;
-  defaultLanguage?: import('../../core/dist/index.js').DocsLang;
-  languages?: import('../../core/dist/index.js').DocsLang[];
+  defaultLanguage?: DocsLang;
+  languages?: DocsLang[];
   agent?: 'codex' | 'claude-code';
 };
 
 export type StudioProjectCreateResponse = {
-  project: import('../../core/dist/index.js').ProjectContract;
+  project: ProjectContract;
   createdFiles: string[];
 };
 
