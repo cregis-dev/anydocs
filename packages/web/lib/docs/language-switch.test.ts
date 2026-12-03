@@ -83,10 +83,40 @@ test('language switch verifies reference index, overview and operation routes be
     return new Response(null, { status: String(url).includes('/zh-Hant/') ? 404 : 200 });
   };
   assert.equal(await resolveReaderLanguageHref('/zh-Hans/reference/', 'zh-Hans', 'en', undefined, request), '/en/reference/');
-  assert.equal(await resolveReaderLanguageHref('/en/reference/wallet-api-en/', 'en', 'zh-Hans', undefined, request), '/zh-Hans/reference/wallet-api/');
-  assert.equal(await resolveReaderLanguageHref('/en/reference/wallet-api-en/listWallets/', 'en', 'zh-Hans', undefined, request), '/zh-Hans/reference/wallet-api/listWallets/');
+  assert.equal(await resolveReaderLanguageHref('/en/reference/wallet-api/', 'en', 'zh-Hans', undefined, request), '/zh-Hans/reference/wallet-api/');
+  assert.equal(await resolveReaderLanguageHref('/en/reference/wallet-api/listWallets/', 'en', 'zh-Hans', undefined, request), '/zh-Hans/reference/wallet-api/listWallets/');
   assert.equal(await resolveReaderLanguageHref('/en/reference/wallet-api/', 'en', 'zh-Hant', undefined, request), '/zh-Hant/');
   assert.deepEqual(seen, ['/en/reference/', '/zh-Hans/reference/wallet-api/', '/zh-Hans/reference/wallet-api/listWallets/', '/zh-Hant/reference/wallet-api/']);
   const offline: typeof fetch = async () => { throw new Error('offline'); };
   assert.equal(await resolveReaderLanguageHref('/en/reference/', 'en', 'zh-Hant', undefined, offline), '/zh-Hant/');
+});
+
+test('language switch preserves a custom API route ending in -en in both directions', async () => {
+  for (const [currentLang, nextLang] of [['en', 'zh-Hans'], ['zh-Hans', 'en']] as const) {
+    for (const suffix of ['reference/service-en/', 'reference/service-en/getWallet/']) {
+      const seen: string[] = [];
+      const request: typeof fetch = async (url, options) => {
+        assert.equal(options?.method, 'HEAD');
+        seen.push(String(url));
+        // Both service-en and service may exist, but they are different API docs.
+        return new Response(null, { status: 200 });
+      };
+      const target = `/${nextLang}/${suffix}`;
+      assert.equal(await resolveReaderLanguageHref(`/${currentLang}/${suffix}`, currentLang, nextLang, undefined, request), target);
+      assert.deepEqual(seen, [target]);
+    }
+  }
+});
+
+test('a missing custom API translation falls back home without selecting a similarly named API', async () => {
+  const seen: string[] = [];
+  const request: typeof fetch = async (url) => {
+    seen.push(String(url));
+    return new Response(null, { status: String(url).includes('/service-en/') ? 404 : 200 });
+  };
+  assert.equal(
+    await resolveReaderLanguageHref('/en/reference/service-en/getWallet/', 'en', 'zh-Hans', undefined, request),
+    '/zh-Hans/',
+  );
+  assert.deepEqual(seen, ['/zh-Hans/reference/service-en/getWallet/']);
 });

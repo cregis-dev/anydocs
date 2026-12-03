@@ -95,6 +95,22 @@ if (languages.length === 2) {
       source: { kind: 'file', path: `openapi/${lang}.json` }, display: { title: 'Wallet API' },
       runtime: { routeBase: '/reference/wallet-api' },
     });
+    // A custom canonical route may end in -en and coexist with wallet-api.
+    // Switching languages must not confuse these independently published APIs.
+    const customSpec = {
+      ...spec,
+      info: { ...spec.info, title: 'Custom Wallet API' },
+      paths: { '/wallets': { get: {
+        ...operation,
+        summary: lang === 'en' ? 'Custom wallet list' : '自定义钱包列表',
+      } } },
+    };
+    await writeFile(path.join(projectRoot, 'openapi', `custom-${lang}.json`), JSON.stringify(customSpec));
+    await saveApiSource(repository, {
+      id: lang === 'en' ? 'custom-wallet-en' : 'custom-wallet', type: 'openapi', lang, status: 'published',
+      source: { kind: 'file', path: `openapi/custom-${lang}.json` }, display: { title: 'Custom Wallet API' },
+      runtime: { routeBase: '/reference/wallet-api-en' },
+    });
   }
 }
 
