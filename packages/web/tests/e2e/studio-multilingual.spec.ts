@@ -272,6 +272,27 @@ for (const scenario of [
         await page.getByRole('menuitem', { name: 'English', exact: true }).click();
         await expect(page).toHaveURL(/\/en\/wallet-guide\/?$/);
         await expect(page.getByRole('heading', { name: samples.en.title, exact: true })).toBeVisible();
+
+        // Keep custom -en routes distinct from the existing wallet-api routes.
+        // Check the overview and operation, both language directions and menus.
+        await page.goto(`${server.origin}/en/reference/wallet-api-en/`);
+        await page.getByRole('button', { name: 'Switch language', exact: true }).click();
+        await page.getByRole('menuitem', { name: '简体中文', exact: true }).click();
+        await expect(page).toHaveURL(/\/zh-Hans\/reference\/wallet-api-en\/?$/);
+        await expect(page.getByRole('heading', { name: 'Custom Wallet API', exact: true })).toBeVisible();
+        await page.goto(`${server.origin}/zh-Hans/reference/wallet-api-en/listWallets/`);
+        await expect(page.getByRole('heading', { name: '自定义钱包列表', exact: true })).toBeVisible();
+        await page.getByRole('button', { name: '切换语言', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'English', exact: true }).click();
+        await expect(page).toHaveURL(/\/en\/reference\/wallet-api-en\/listWallets\/?$/);
+        await expect(page.getByRole('heading', { name: 'Custom wallet list', exact: true })).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Switch language', exact: true }).click();
+        await page.getByRole('menuitem', { name: '简体中文', exact: true }).click();
+        await expect(page).toHaveURL(/\/zh-Hans\/reference\/wallet-api-en\/listWallets\/?$/);
+        await expect(page.getByRole('heading', { name: '自定义钱包列表', exact: true })).toBeVisible();
+        await screenshot(page, info, 'reader-api-custom-language-route');
       }
     } finally {
       await page.close();

@@ -17,7 +17,9 @@ export async function resolveReaderLanguageHref(
   // API references are not included in the legacy page index. Verify their
   // published route instead of guessing that every language has the same API.
   if (suffix === 'reference' || suffix.startsWith('reference/')) {
-    const target = `${home}${suffix.replace(/^(reference\/[^/]+)-en(?=\/|$)/, '$1')}`;
+    // The pathname already contains the published route, not a source id.
+    // Keep it intact: a configured routeBase can legitimately end in "-en".
+    const target = `${home}${suffix}`;
     try {
       const response = await request(target, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
       return response.ok ? target : home;
