@@ -35,6 +35,10 @@ anydocs-mcp
 
 ## 快速启动
 
+### 环境要求
+
+在开始之前，请确认本地已安装 Node.js 22.x 与 pnpm 10.x（与仓库 `packageManager` 字段锁定的版本一致）。建议先执行 `corepack enable`，让 Corepack 按锁定版本自动选择 pnpm。
+
 当前 Studio 只有两类运行时：
 
 - `CLI Studio`：通过 `anydocs studio <projectRoot>` 启动，锁定单一项目根
