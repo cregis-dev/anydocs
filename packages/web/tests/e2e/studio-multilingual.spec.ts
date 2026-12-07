@@ -117,9 +117,9 @@ test('[P0] cli studio saves simplified and traditional navigation labels without
 });
 
 const samples = {
-  en: { title: 'Wallet Guide', body: 'Wallet management and withdrawal instructions.', support: 'Support' },
-  'zh-Hans': { title: '钱包指南', body: '钱包管理与提币操作说明。', support: '简体支持' },
-  'zh-Hant': { title: '錢包指南', body: '錢包管理與提幣操作說明。', support: '繁體支援' },
+  en: { title: 'Wallet Guide', body: 'Wallet management and withdrawal instructions.', support: 'Support', translatedSlug: 'translated-guide' },
+  'zh-Hans': { title: '钱包指南', body: '钱包管理与提币操作说明。', support: '简体支持', translatedSlug: '指南/钱包' },
+  'zh-Hant': { title: '錢包指南', body: '錢包管理與提幣操作說明。', support: '繁體支援', translatedSlug: '指南/錢包' },
 } as const;
 
 const runNode = promisify(execFile);
@@ -173,7 +173,34 @@ for (const scenario of [
       const build = JSON.parse(stdout) as { artifactRoot: string; languages: Array<{ lang: DocsLang }> };
       expect(build.languages.map((entry) => entry.lang)).toEqual(scenario.languages);
       server = await serveArtifacts(build.artifactRoot);
+      // Verify the real reader request contract without a production Ask/LLM.
+      await page.route('**/ask-api/v1/ask/stream', (route) => route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'event: result\ndata: {"type":"answer","answer_md":"Language context received","citations":[]}\n\nevent: done\ndata: {"ok":true}\n\n',
+      }));
       for (const lang of scenario.languages) {
+        // A successful build must contain real content and metadata, not a
+        // Next not-found document saved under a valid Unicode route.
+        const sample = samples[lang];
+        const exportedPage = await readFile(path.join(build.artifactRoot, lang, sample.translatedSlug, 'index.html'), 'utf8');
+        expect(exportedPage).not.toContain('NEXT_HTTP_ERROR_FALLBACK;404');
+        expect(exportedPage).toContain(`<title>${sample.title} Translation`);
+        const encodedSlug = sample.translatedSlug.split('/').map(encodeURIComponent).join('/');
+        await page.goto(`${server.origin}/${lang}/${encodedSlug}/`);
+        await expect(page.getByRole('heading', { name: `${sample.title} Translation`, exact: true })).toBeVisible();
+        await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://docs.example.test/${lang}/${encodedSlug}/`);
+        const askCopy = {
+          en: { ask: 'Ask AI', send: 'Send', close: 'Close' },
+          'zh-Hans': { ask: '问 AI', send: '发送', close: '关闭' },
+          'zh-Hant': { ask: '問 AI', send: '發送', close: '關閉' },
+        }[lang];
+        await page.getByRole('button', { name: askCopy.ask, exact: true }).click();
+        await page.getByRole('textbox').fill('wallet');
+        const askRequest = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/ask/stream'));
+        await page.getByRole('button', { name: askCopy.send, exact: true }).click();
+        expect((await askRequest).postDataJSON().context).toEqual({ current_page_id: 'translated-guide', lang });
+        await expect(page.getByText('Language context received', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: askCopy.close, exact: true }).click();
         const index = JSON.parse(await readFile(path.join(build.artifactRoot, `search-find.${lang}.json`), 'utf8'));
         expect(index.search.tokenizerId).toBe(lang === 'en' ? 'latin-v1' : 'cjk-bigram-v1');
         for (const status of ['draft', 'in_review']) {
@@ -216,10 +243,10 @@ for (const scenario of [
 
       if (languages.includes('zh-Hant')) {
         // Match a published translation by id even when its slug differs.
-        await page.goto(`${server.origin}/zh-Hans/translated-guide/`);
+        await page.goto(`${server.origin}/zh-Hans/${samples['zh-Hans'].translatedSlug}/`);
         await page.getByRole('button', { name: '切换语言', exact: true }).click();
         await page.getByRole('menuitem', { name: '繁體中文', exact: true }).click();
-        await expect(page).toHaveURL(/\/zh-Hant\/translated-guide-hant\/?$/);
+        await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe('/zh-Hant/指南/錢包/');
         await expect(page.getByRole('heading', { name: '錢包指南 Translation', exact: true })).toBeVisible();
         await screenshot(page, info, 'reader-translated-slug');
 
@@ -232,11 +259,11 @@ for (const scenario of [
 
         // The mobile switcher uses the same safe destination resolution.
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.goto(`${server.origin}/zh-Hans/translated-guide/`);
+        await page.goto(`${server.origin}/zh-Hans/${samples['zh-Hans'].translatedSlug}/`);
         await page.getByRole('button', { name: '打开导航', exact: true }).click();
         await page.getByRole('dialog').getByRole('button', { name: '切换语言', exact: true }).click();
         await page.getByRole('menuitem', { name: '繁體中文', exact: true }).click();
-        await expect(page).toHaveURL(/\/zh-Hant\/translated-guide-hant\/?$/);
+        await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe('/zh-Hant/指南/錢包/');
         await expect(page.getByRole('heading', { name: '錢包指南 Translation', exact: true })).toBeVisible();
 
         // Render actual exported diagrams after the security dependency upgrade.

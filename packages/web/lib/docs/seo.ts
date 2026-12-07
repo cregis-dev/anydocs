@@ -2,22 +2,7 @@ import type { Metadata } from 'next';
 
 import { getCliDocsRuntimeMode } from '@/lib/docs/data';
 
-function withTrailingSlash(value: string): string {
-  return value.endsWith('/') ? value : `${value}/`;
-}
-
-export function buildPublishedAbsoluteUrl(siteUrl: string | undefined, routePath: string): string | undefined {
-  if (!siteUrl) {
-    return undefined;
-  }
-
-  const normalizedRoutePath = routePath.replace(/^\/+/, '');
-  const exportCompatiblePath =
-    normalizedRoutePath.length === 0 || /\.[a-z0-9]+$/i.test(normalizedRoutePath) || normalizedRoutePath.endsWith('/')
-      ? normalizedRoutePath
-      : `${normalizedRoutePath}/`;
-  return new URL(exportCompatiblePath, withTrailingSlash(siteUrl)).toString();
-}
+export { buildPublishedAbsoluteUrl } from './published-url.ts';
 
 export function buildPreviewRobotsMetadata(): Metadata['robots'] | undefined {
   if (getCliDocsRuntimeMode() !== 'preview') {

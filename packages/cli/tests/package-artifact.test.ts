@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { access, cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -13,6 +14,8 @@ const CORE_WORKDIR = fileURLToPath(new URL('../../core/', import.meta.url));
 const CORE_PACKAGE_JSON = fileURLToPath(new URL('../../core/package.json', import.meta.url));
 const EDITOR_WORKDIR = fileURLToPath(new URL('../../editor/', import.meta.url));
 const EDITOR_PACKAGE_JSON = fileURLToPath(new URL('../../editor/package.json', import.meta.url));
+const MCP_WORKDIR = fileURLToPath(new URL('../../mcp/', import.meta.url));
+const MCP_PACKAGE_JSON = fileURLToPath(new URL('../../mcp/package.json', import.meta.url));
 
 async function runCommand(command: string, args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -139,6 +142,49 @@ async function waitForOutputOrChildExit(
   throw new Error(`Timed out waiting for output: ${String(expected)}\n${spawned.getCombinedOutput()}`);
 }
 
+async function verifyPackedMcpServer(tempRoot: string) {
+  // Resolve the SDK from the installed MCP package, never from this workspace.
+  // This also exercises the consumer's cross-spawn dependency through stdio.
+  const requireFromMcp = createRequire(path.join(tempRoot, 'node_modules/@anydocs/mcp/package.json'));
+  const { Client } = requireFromMcp('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = requireFromMcp('@modelcontextprotocol/sdk/client/stdio.js');
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [path.join(tempRoot, 'node_modules/@anydocs/mcp/dist/index.js')],
+    cwd: tempRoot,
+    stderr: 'pipe',
+  });
+  const client = new Client(
+    { name: 'anydocs-packed-mcp-smoke', version: '1.0.0' },
+    { capabilities: {} },
+  );
+  let stderr = '';
+  transport.stderr?.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+
+  try {
+    await client.connect(transport, { timeout: 15_000 });
+    assert.equal(client.getServerVersion()?.name, 'anydocs-mcp');
+    assert.ok(client.getServerCapabilities()?.tools);
+    const result = await client.listTools({}, { timeout: 15_000 });
+    const toolNames = result.tools.map((tool: { name: string }) => tool.name);
+    for (const name of ['project_open', 'project_set_languages', 'page_clone_to_language']) {
+      assert.ok(toolNames.includes(name), `Packed MCP server is missing ${name}`);
+    }
+  } catch (error) {
+    throw new Error(`Packed MCP smoke failed: ${error instanceof Error ? error.message : String(error)}\n${stderr}`);
+  } finally {
+    // The SDK closes stdin and escalates to SIGTERM/SIGKILL if necessary.
+    // Close the transport even when initialization or an assertion fails.
+    try {
+      await client.close();
+    } finally {
+      await transport.close();
+    }
+  }
+}
+
 test('packed cli tarball includes the packaged studio runtime', { timeout: 240_000, concurrency: false }, async () => {
   const packageJson = JSON.parse(await readFile(CLI_PACKAGE_JSON, 'utf8')) as { version: string };
   const tarballPath = path.join(CLI_WORKDIR, `anydocs-cli-${packageJson.version}.tgz`);
@@ -204,10 +250,11 @@ test('packed cli tarball includes the packaged studio runtime', { timeout: 240_0
 // is the load-bearing concern; the timeout below carries enough headroom
 // for that boot. If CI hits the wall here, bump to 480_000ms before
 // re-skipping.
-test('packed cli tarball installs and starts Studio with packed core dependency', { timeout: 420_000, concurrency: false }, async () => {
+test('packed release tarballs install, pass audit, and start Studio and MCP', { timeout: 420_000, concurrency: false }, async () => {
   const cliPackageJson = JSON.parse(await readFile(CLI_PACKAGE_JSON, 'utf8')) as { version: string };
   const corePackageJson = JSON.parse(await readFile(CORE_PACKAGE_JSON, 'utf8')) as { version: string };
   const editorPackageJson = JSON.parse(await readFile(EDITOR_PACKAGE_JSON, 'utf8')) as { version: string };
+  const mcpPackageJson = JSON.parse(await readFile(MCP_PACKAGE_JSON, 'utf8')) as { version: string };
   const cliTarballPath = path.join(CLI_WORKDIR, `anydocs-cli-${cliPackageJson.version}.tgz`);
   const coreTarballPath = path.join(CORE_WORKDIR, `anydocs-core-${corePackageJson.version}.tgz`);
   // Story 7.1 added @anydocs/editor as a workspace dep of @anydocs/cli
@@ -216,20 +263,25 @@ test('packed cli tarball installs and starts Studio with packed core dependency'
   // try to fetch @anydocs/editor from the public registry where it isn't
   // (yet) published.
   const editorTarballPath = path.join(EDITOR_WORKDIR, `anydocs-editor-${editorPackageJson.version}.tgz`);
+  const mcpTarballPath = path.join(MCP_WORKDIR, `anydocs-mcp-${mcpPackageJson.version}.tgz`);
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'anydocs-packed-cli-smoke-'));
 
   await rm(cliTarballPath, { force: true });
   await rm(coreTarballPath, { force: true });
   await rm(editorTarballPath, { force: true });
+  await rm(mcpTarballPath, { force: true });
 
   try {
     await runCommand('pnpm', ['build'], CLI_WORKDIR);
+    await runCommand('pnpm', ['build'], MCP_WORKDIR);
     await runCommand('pnpm', ['pack'], CORE_WORKDIR);
     await runCommand('pnpm', ['pack'], EDITOR_WORKDIR);
     await runCommand('pnpm', ['pack'], CLI_WORKDIR);
+    await runCommand('pnpm', ['pack'], MCP_WORKDIR);
     await cp(coreTarballPath, path.join(tempRoot, path.basename(coreTarballPath)));
     await cp(editorTarballPath, path.join(tempRoot, path.basename(editorTarballPath)));
     await cp(cliTarballPath, path.join(tempRoot, path.basename(cliTarballPath)));
+    await cp(mcpTarballPath, path.join(tempRoot, path.basename(mcpTarballPath)));
 
     await runCommand('npm', ['init', '-y'], tempRoot);
     await runCommand(
@@ -239,12 +291,14 @@ test('packed cli tarball installs and starts Studio with packed core dependency'
         `./${path.basename(coreTarballPath)}`,
         `./${path.basename(editorTarballPath)}`,
         `./${path.basename(cliTarballPath)}`,
+        `./${path.basename(mcpTarballPath)}`,
       ],
       tempRoot,
     );
     // Workspace overrides do not reach npm consumers. Audit the actual packed
     // dependency graph as well as checking that the installed CLI starts.
     await runCommand('npm', ['audit', '--audit-level=low'], tempRoot);
+    await verifyPackedMcpServer(tempRoot);
     await runCommand('node', ['node_modules/.bin/anydocs', 'init', 'docs', '--languages', 'en', '--default-language', 'en'], tempRoot);
 
     const spawned = spawnCommand('node', ['node_modules/.bin/anydocs', 'studio', 'docs', '--no-open', '--json'], tempRoot);
@@ -260,5 +314,6 @@ test('packed cli tarball installs and starts Studio with packed core dependency'
     await rm(cliTarballPath, { force: true });
     await rm(coreTarballPath, { force: true });
     await rm(editorTarballPath, { force: true });
+    await rm(mcpTarballPath, { force: true });
   }
 });

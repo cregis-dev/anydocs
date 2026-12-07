@@ -98,6 +98,28 @@ test('buildAskRequestBody includes page context only when known', () => {
   });
 });
 
+test('Ask sends the reader language even when translated pages share an id or no page is selected', () => {
+  for (const lang of ['en', 'zh', 'zh-Hans', 'zh-Hant']) {
+    const body = buildAskRequestBody('wallet', 'wallet', undefined, null, 'session', lang);
+    assert.deepEqual(body.context, { current_page_id: 'wallet', lang });
+    assert.equal(body.session_id, 'session');
+    assert.deepEqual(buildAskRequestBody('wallet', null, undefined, null, null, lang).context, { lang });
+    assert.deepEqual(
+      buildAskRequestBody('wallet', null, undefined, `nav:${lang}.json:guide`, null, lang).context,
+      { scope_id: `nav:${lang}.json:guide`, lang },
+    );
+  }
+});
+
+test('Ask omits unsupported language values while preserving legacy requests', () => {
+  for (const lang of [undefined, null, '', 'zh-hans', 'fr']) {
+    assert.deepEqual(buildAskRequestBody('wallet', null, undefined, null, null, lang), {
+      question: 'wallet',
+      options: { max_chunks: 5 },
+    });
+  }
+});
+
 test('buildAskRequestBody includes session_id for multi-turn ask requests', () => {
   assert.deepEqual(
     buildAskRequestBody(

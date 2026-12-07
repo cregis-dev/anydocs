@@ -486,7 +486,7 @@ export function AskAI({
     setIsLoading(true);
 
     const requestBody = JSON.stringify(
-      buildAskRequestBody(question, currentPageId, undefined, null, sessionIdRef.current),
+      buildAskRequestBody(question, currentPageId, undefined, null, sessionIdRef.current, lang),
     );
     const controller = new AbortController();
     abortRef.current?.abort();

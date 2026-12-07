@@ -239,6 +239,10 @@ npx @anydocs/cli init ./api-docs --default-language en --languages en,zh-Hans
 
 业务站点采用包含此能力的 CLI 版本或源码提交后，还需要重新构建、部署站点，线上语言入口才会更新。
 
+页面地址（`slug`）可使用自然中文或 ASCII，例如 `指南/钱包`、`指南/錢包`；请保存原文，不要将 `%E9...`、`%2F` 等 URL 编码结果当作 slug。发布站会处理地址编码。迁移旧 `zh` 目录时，原有 `/zh/...` 链接的重定向也需要在业务站点验证。
+
+如果站点启用了 Ask 问答，需要同步采用支持 `zh-Hans` / `zh-Hant` 的 AnyDocs Ask 服务，并重新索引业务内容。阅读站会发送可选的 `context.lang` 来区分相同页面 ID 的不同译文；只升级阅读站不会更新已有 Ask 服务或索引。接入顺序、验收和回退要求见[简繁体发布交接](../artifacts/bmad/implementation-artifacts/release-1.5.0-handoff.md)。
+
 ### 6.3a 页面 template 与 metadata
 
 Anydocs 的页面除了正文 `content`，还支持 template 驱动的结构化 metadata。

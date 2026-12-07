@@ -21,6 +21,7 @@ const samples = {
 await initializeProject({ repoRoot: projectRoot, languages, defaultLanguage: 'en' });
 const update = await updateProjectConfig(projectRoot, {
   site: {
+    url: 'https://docs.example.test',
     theme: { id: 'atlas-docs' },
     navigation: { topNav: [{
       id: 'support', type: 'external', href: 'https://example.com/support',
@@ -43,7 +44,7 @@ for (const lang of languages) {
   }
   await createPage({ projectRoot, lang, page: {
     id: 'translated-guide',
-    slug: lang === 'zh-Hant' ? 'translated-guide-hant' : 'translated-guide',
+    slug: lang === 'en' ? 'translated-guide' : lang === 'zh-Hans' ? '指南/钱包' : '指南/錢包',
     title: `${sample.title} Translation`, status: 'published',
     content: { version: 1, blocks: [{ type: 'paragraph', children: [{ type: 'text', text: 'Translated content with a localized slug.' }] }] },
   } });

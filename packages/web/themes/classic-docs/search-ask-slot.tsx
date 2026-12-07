@@ -13,14 +13,8 @@ import { SearchAskPanel } from '@/components/docs/search-ask-panel';
 import { SearchPanel } from '@/components/docs/search-panel';
 import { getDocsUiCopy } from '@/components/docs/docs-ui-copy';
 import type { DocsLang, PublishedPageSummary } from '@/lib/docs/types';
+import { findReaderPageId } from '@/lib/docs/reader-slug';
 import { CLASSIC_DOCS_THEME_CLASS_NAME } from '@/themes/classic-docs/manifest';
-
-function normalizeRoutePath(pathname: string) {
-  if (!pathname || pathname === '/') {
-    return '/';
-  }
-  return pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
 
 type ClassicDocsSearchAskSlotProps = {
   lang: DocsLang;
@@ -50,16 +44,10 @@ export function ClassicDocsSearchAskSlot({
     return () => controller.abort();
   }, [endpointBaseUrl]);
   const pathname = usePathname();
-  const normalizedPathname = normalizeRoutePath(pathname);
-  const activePageId = useMemo(() => {
-    for (const page of pages) {
-      const href = `/${lang}/${page.slug}`;
-      if (normalizedPathname === normalizeRoutePath(href)) {
-        return page.id;
-      }
-    }
-    return null;
-  }, [lang, normalizedPathname, pages]);
+  const activePageId = useMemo(
+    () => findReaderPageId(pathname, lang, pages),
+    [lang, pathname, pages],
+  );
 
   if (!endpointBaseUrl && !runtimeAsk) {
     return <SearchPanel

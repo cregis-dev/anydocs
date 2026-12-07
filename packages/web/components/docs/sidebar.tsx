@@ -9,6 +9,7 @@ import type { DocsLang, NavItem, NavigationDoc, PublishedPageSummary } from '@/l
 import { SearchPanel } from '@/components/docs/search-panel';
 import { getDocsUiCopy } from '@/components/docs/docs-ui-copy';
 import { resolveReaderLanguageHref } from '@/lib/docs/language-switch';
+import { findReaderPageId } from '@/lib/docs/reader-slug';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 
@@ -27,14 +28,6 @@ const LANGUAGE_META: Record<string, { label: string }> = {
 
 function getLanguageMeta(language: DocsLang) {
   return LANGUAGE_META[language] ?? { label: language.toUpperCase() };
-}
-
-function normalizeRoutePath(pathname: string) {
-  if (!pathname || pathname === '/') {
-    return '/';
-  }
-
-  return pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 }
 
 function containsActivePage(item: NavItem, activePageId: string | null): boolean {
@@ -448,14 +441,7 @@ export function DocsSidebar({
     searchShortcutClassName,
     searchPlaceholder,
   ]);
-  const normalizedPathname = normalizeRoutePath(pathname);
-  const activePageId = (() => {
-    for (const p of pages) {
-      const href = `/${lang}/${p.slug}`;
-      if (normalizedPathname === normalizeRoutePath(href)) return p.id;
-    }
-    return null;
-  })();
+  const activePageId = findReaderPageId(pathname, lang, pages);
   const siteTitle = branding?.siteTitle?.trim() ?? '';
   const hasLogo = Boolean(branding?.logoSrc);
   const hasTitle = siteTitle.length > 0;
