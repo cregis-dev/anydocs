@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { DocsThemeReaderLayoutProps } from "@/lib/themes/types";
 import { pickLocalizedText } from "@/lib/docs/types";
+import { findReaderPageId } from "@/lib/docs/reader-slug";
 import { cn } from "@/lib/utils";
 import {
   buildTopNavHref,
@@ -151,16 +152,10 @@ export function AtlasDocsReaderLayout({
     (language) => language !== lang,
   );
 
-  const activePageId = useMemo(() => {
-    for (const page of pages) {
-      const href = `/${lang}/${page.slug}`;
-      if (normalizedPathname === normalizeRoutePath(href)) {
-        return page.id;
-      }
-    }
-
-    return null;
-  }, [lang, normalizedPathname, pages]);
+  const activePageId = useMemo(
+    () => findReaderPageId(pathname, lang, pages),
+    [lang, pathname, pages],
+  );
 
   const { activeGroupId, filteredNav } = useMemo(
     () => resolveFilteredNavigation(nav, topNav, activePageId),

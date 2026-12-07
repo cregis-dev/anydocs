@@ -690,6 +690,9 @@ export function SearchAskPanel({
         undefined,
         options.scopeId,
         askSessionIdRef.current,
+        // A selected clarification scope already carries its language. Let
+        // the server resolve it instead of conflicting with the reader page.
+        options.scopeId ? undefined : lang,
       ),
     );
     const controller = new AbortController();

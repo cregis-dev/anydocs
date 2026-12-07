@@ -1,3 +1,5 @@
+import { isDocsLang, type DocsLang } from '../lib/docs/types.ts';
+
 export type AskApiCitation = {
   citation_id: string;
   title: string;
@@ -150,11 +152,12 @@ export function buildAskRequestBody(
   maxChunks = DEFAULT_MAX_CHUNKS,
   scopeId?: string | null,
   sessionId?: string | null,
+  lang?: string | null,
 ) {
   const body: {
     question: string;
     session_id?: string;
-    context?: { current_page_id?: string; scope_id?: string };
+    context?: { current_page_id?: string; scope_id?: string; lang?: DocsLang };
     options: { max_chunks: number };
   } = {
     question: question.trim(),
@@ -166,7 +169,8 @@ export function buildAskRequestBody(
     body.session_id = normalizedSessionId;
   }
 
-  if (currentPageId || scopeId) {
+  const contextLang = isDocsLang(lang) ? lang : undefined;
+  if (currentPageId || scopeId || contextLang) {
     body.context = {};
   }
 
@@ -176,6 +180,10 @@ export function buildAskRequestBody(
 
   if (scopeId) {
     body.context!.scope_id = scopeId;
+  }
+
+  if (contextLang) {
+    body.context!.lang = contextLang;
   }
 
   return body;

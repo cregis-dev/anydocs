@@ -25,6 +25,7 @@ import {
 } from "@/lib/docs/data";
 import { loadStudioProjectContract, normalizeSlug } from "@/lib/docs/fs";
 import { loadReaderImages } from "@/lib/docs/reader-images";
+import { decodeReaderSlug } from "@/lib/docs/reader-slug";
 import {
   buildPreviewRobotsMetadata,
   buildPublishedAbsoluteUrl,
@@ -221,8 +222,8 @@ export default async function Page({
     notFound();
   }
   const lang = rawLang as DocsLang;
-  const slugStr = normalizeSlug(slug);
-  if (slugStr === EMPTY_EXPORT_PLACEHOLDER) {
+  const slugStr = decodeReaderSlug(slug);
+  if (slugStr === null || slugStr === EMPTY_EXPORT_PLACEHOLDER) {
     notFound();
   }
   const { nav, pages } = await getPublishedContext(
@@ -810,6 +811,8 @@ export async function generateMetadata({
   }
   const lang = rawLang as DocsLang;
 
+  // Metadata receives decoded params, unlike the Page component above. Keep
+  // canonical stored slugs intact (including literal percent-encoded text).
   const slugStr = normalizeSlug(slug);
   if (slugStr === EMPTY_EXPORT_PLACEHOLDER) {
     return {};
