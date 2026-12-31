@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -451,6 +451,81 @@ Repeated heading should still get a stable anchor.
   }
 });
 
+test('reader-visible titles, links and duplicates yield identical canonical and Markdown search anchors', async (t) => {
+  const repoRoot = await createTempRepoRoot();
+  t.after(() => rm(repoRoot, { recursive: true, force: true }));
+  await initializeProject({ repoRoot, languages: ['en'], defaultLanguage: 'en' });
+  const text = (text: string) => ({ type: 'text', text });
+  const heading = (title: string, level = 2) => ({ type: 'heading', level, children: [text(title)] });
+  const body = { type: 'paragraph', children: [text('Useful description')] };
+  const samples = [
+    { id: 'canonical', content: { version: 1, blocks: [
+      heading('Page', 1), heading('wallet_id'), body,
+      { type: 'heading', level: 2, children: [text('foo'), { ...text('bar'), marks: ['bold'] }] }, body,
+      { type: 'heading', level: 3, children: [text('Get'), { type: 'link', href: '/api', children: [text(' API ')] }, text('key')] }, body,
+      { type: 'codeGroup', items: [{ title: 'Example', code: '## NOT A SECTION' }] },
+      heading('Example'), body, heading('wallet_id'), heading('wallet_id'), body,
+    ] }, render: { markdown: 'OLD_SNAPSHOT' } },
+    { id: 'markdown', content: null, render: { markdown: [
+      '# Page', '## wallet_id', '```sh', 'pnpm install', '## Not a heading', '```', '## foo**bar**', 'Useful description',
+      '### Get [API](/api) key', 'Useful description', '~~~', '## Example', '~~~',
+      '## Example', 'Useful description', '## wallet_id', '## wallet_id', 'Useful description',
+    ].join('\n'), plainText: 'OLD_SNAPSHOT' } },
+  ];
+  for (const sample of samples) await writeFile(path.join(repoRoot, 'pages/en', sample.id + '.json'), JSON.stringify({
+    ...sample, title: 'Page', lang: 'en', status: 'published', slug: sample.id,
+  }));
+  const { contract } = await writeMachineReadableArtifacts(repoRoot);
+  const read = (name: string) => readFile(path.join(contract.paths.artifactRoot, name), 'utf8');
+  const legacy = JSON.parse(await read('search-index.en.json')).docs;
+  const chunks = JSON.parse(await read('mcp/chunks.en.json')).chunks;
+  const current = Object.values(JSON.parse(await read('search-find.en.json')).index.storedFields);
+  for (const rows of [legacy, chunks, current] as Array<Array<{ pageId: string; href: string }>>) {
+    for (const sample of samples) {
+      const ids = rows.filter((row) => row.pageId === sample.id).map((row) => row.href.split('#')[1]);
+      assert.deepEqual(ids, ['walletid', 'foobar', 'get-api-key', 'example', 'walletid-3'], sample.id);
+    }
+  }
+  assert.doesNotMatch(await read('llms-full.txt'), /OLD_SNAPSHOT/);
+  assert.match(await read('llms-full.txt'), /pnpm install/);
+  for (const rows of [legacy, chunks]) {
+    assert.match(rows.find((row: { href: string }) => row.href === '/en/markdown#walletid').text, /pnpm install/);
+  }
+});
+
+test('Classic machine outputs use the same nested introduction breadcrumbs as the article', async (t) => {
+  const repoRoot = await createTempRepoRoot();
+  t.after(() => rm(repoRoot, { recursive: true, force: true }));
+  await initializeProject({ repoRoot, languages: ['en'], defaultLanguage: 'en' });
+  await writeFile(path.join(repoRoot, 'navigation/en.json'), JSON.stringify({ version: 1, items: [
+    { type: 'section', title: 'Guide', children: [
+      { type: 'folder', title: 'Team', children: [
+        { type: 'page', pageId: 'hidden', hidden: true },
+        { type: 'page', pageId: 'team', titleOverride: 'Team' },
+        { type: 'page', pageId: 'details' },
+      ] },
+    ] },
+  ] }));
+  for (const id of ['team', 'details', 'hidden']) await writeFile(path.join(repoRoot, 'pages/en', id + '.json'), JSON.stringify({
+    id, title: id === 'team' ? 'Introduction' : 'Team', lang: 'en', slug: id, status: 'published',
+    content: { version: 1, blocks: [{ type: 'paragraph', children: [{ type: 'text', text: 'Guide body' }] }] },
+  }));
+  const { contract } = await writeMachineReadableArtifacts(repoRoot);
+  const read = (name: string) => readFile(path.join(contract.paths.artifactRoot, name), 'utf8');
+  const rows = [
+    ...JSON.parse(await read('search-index.en.json')).docs,
+    ...JSON.parse(await read('mcp/chunks.en.json')).chunks,
+    ...JSON.parse(await read('mcp/pages.en.json')).pages,
+    ...Object.values(JSON.parse(await read('search-find.en.json')).index.storedFields),
+  ];
+  for (const id of ['team', 'details']) {
+    const targets = rows.filter((row) => (row.pageId ?? row.id) === id);
+    assert.equal(targets.length, 4);
+    for (const row of targets) assert.deepEqual(row.breadcrumbs, id === 'team' ? ['Guide'] : ['Guide', 'Team']);
+  }
+  assert.match(await read('llms-full.txt'), /- Title: Introduction\n- Breadcrumbs: Guide\n/);
+});
+
 test('published search index normalizes formatted markdown headings to reader-stable anchors', async () => {
   const repoRoot = await createTempRepoRoot();
 
@@ -638,6 +713,44 @@ test('published artifacts derive text from canonical content when render is omit
     assert.match(chunks.chunks[0]?.text ?? '', /Canonical content drives search text/);
     assert.match(llmsFull, /Canonical content drives search text/);
     assert.match(llmsFull, /pnpm install/);
+  } finally {
+    await rm(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test('published search, MCP and LLM use source blocks even with stale render snapshots', async () => {
+  const repoRoot = await createTempRepoRoot();
+  try {
+    await initializeProject({ repoRoot, languages: ['en'], defaultLanguage: 'en' });
+    const stale = { markdown: '## OBSOLETE_BODY\n\nOBSOLETE_BODY', plainText: 'OBSOLETE_BODY' };
+    const samples = [
+      { id: 'welcome', content: { version: 1, blocks: [
+        { type: 'paragraph', children: [{ type: 'text', text: 'CanonicalSourceBody' }] },
+      ] } },
+      { id: 'cleared', content: { version: 1, blocks: [] } },
+      { id: 'empty-object', content: {} },
+      { id: 'legacy', content: { p: { id: 'p', type: 'Paragraph', value: [
+        { type: 'paragraph', children: [{ text: 'ConvertedLegacyBody' }] },
+      ] } } },
+      // Old shape passes structural validation, but no source URL can be recovered.
+      { id: 'broken', content: { i: { id: 'i', type: 'Image', value: [
+        { type: 'image', props: {}, children: [{ text: '' }] },
+      ] } } },
+    ];
+    // Seed already stored pages directly: savePage normalizes incoming legacy writes.
+    for (const { id, content } of samples) {
+      await writeFile(path.join(repoRoot, 'pages', 'en', id + '.json'), JSON.stringify({
+        id, lang: 'en', slug: id, title: id, status: 'published', content, render: stale,
+      }));
+    }
+    const { contract, siteArtifacts } = await writeMachineReadableArtifacts(repoRoot);
+    for (const name of ['search-index.en.json', 'search-find.en.json', 'mcp/chunks.en.json', 'llms-full.txt']) {
+      const output = await readFile(path.join(contract.paths.artifactRoot, name), 'utf8');
+      assert.doesNotMatch(output, /OBSOLETE_BODY/, name);
+      assert.match(output, /CanonicalSourceBody/, name);
+      assert.match(output, /ConvertedLegacyBody/, name);
+    }
+    for (const page of siteArtifacts[0].content.pages) assert.deepEqual(page.render, stale);
   } finally {
     await rm(repoRoot, { recursive: true, force: true });
   }
@@ -994,6 +1107,30 @@ test('runPreviewWorkflow starts a live preview server and reflects published con
 
       const updatedBody = await waitForPreviewText(`${result.url}${result.docsPath}`, 'Live Preview Updated', 20_000);
       assert.match(updatedBody, /Live Preview Updated/);
+
+      // The two preview APIs have to follow publication changes even if the
+      // files emitted when the server started still describe the first version.
+      const readIndexes = async (visible: boolean) => {
+        for (const name of ['search-find', 'search-index']) {
+          const url = `${result.url}/api/docs/${name}?lang=`;
+          const response = await fetch(url + 'en');
+          assert.equal(response.status, 200);
+          const body = await response.text();
+          assert.equal(body.includes('Live Preview Updated'), visible, name);
+          assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+          assert.equal((await fetch(url + 'zh-Hant')).status, 404);
+        }
+      };
+      await readIndexes(true);
+      const current = JSON.parse(await readFile(path.join(repoRoot, 'pages/en/welcome.json'), 'utf8'));
+      for (const status of ['draft', 'in_review', 'published'] as const) {
+        await savePage(repository, 'en', { ...current, status });
+        await readIndexes(status === 'published');
+      }
+      await writeFile(path.join(repoRoot, 'pages/en/welcome.json'), JSON.stringify({
+        ...current, review: { required: true },
+      }));
+      await readIndexes(false);
     } finally {
       await result.stop();
     }

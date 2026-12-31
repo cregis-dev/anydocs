@@ -7,11 +7,13 @@ import {
   deleteApiSource as deleteApiSourceFromRepository,
   deletePage as deletePageFromRepository,
   listApiSources as listApiSourcesInRepository,
-  listPages as listPagesInRepository,
+  listEditablePages,
+  toEditablePage,
+  saveEditablePage,
   loadNavigation as loadNavigationFromRepository,
   loadPage as loadPageFromRepository,
   saveApiSource as saveApiSourceToRepository,
-  saveNavigation as saveNavigationToRepository,
+  saveProjectNavigation,
   savePage as savePageToRepository,
   type ApiSourceRepository,
   type DocsRepository,
@@ -144,8 +146,7 @@ export function createDesktopNativeHost(options: DesktopNativeHostOptions): Stud
     // ── Native document I/O via @anydocs/core/client-fs ──
     async getPages(lang: DocsLang, _projectId: string, projectPath?: string): Promise<{ pages: PageDoc[] }> {
       const repository = await docsRepoFor(projectPath);
-      const pages = await listPagesInRepository<PageDoc['content']>(repository, lang);
-      return { pages: pages as PageDoc[] };
+      return listEditablePages(repository, lang);
     },
     async getPage(lang: DocsLang, pageId: string, _projectId: string, projectPath?: string): Promise<PageDoc> {
       const repository = await docsRepoFor(projectPath);
@@ -153,12 +154,11 @@ export function createDesktopNativeHost(options: DesktopNativeHostOptions): Stud
       if (!page) {
         throw new Error(`Page "${pageId}" not found.`);
       }
-      return page as PageDoc;
+      return toEditablePage(page);
     },
     async savePage(lang: DocsLang, page: PageDoc, _projectId: string, projectPath?: string): Promise<PageDoc> {
       const repository = await docsRepoFor(projectPath);
-      const saved = await savePageToRepository<PageDoc['content']>(repository, lang, page);
-      return saved as PageDoc;
+      return saveEditablePage(repository, lang, page);
     },
     async createPage(
       lang: DocsLang,
@@ -214,7 +214,7 @@ export function createDesktopNativeHost(options: DesktopNativeHostOptions): Stud
       projectPath?: string,
     ): Promise<NavigationDoc> {
       const repository = await docsRepoFor(projectPath);
-      return (await saveNavigationToRepository(repository, lang, navigation)) as NavigationDoc;
+      return saveProjectNavigation(repository, lang, navigation);
     },
     async getApiSources(_projectId: string, projectPath?: string): Promise<StudioApiSourcesResponse> {
       const repository = await apiSourceRepoFor(projectPath);

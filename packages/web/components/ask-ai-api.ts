@@ -1,3 +1,4 @@
+import { isDocumentDestination } from '@anydocs/core/reader';
 import { isDocsLang, type DocsLang } from '../lib/docs/types.ts';
 
 export type AskApiCitation = {
@@ -222,6 +223,22 @@ export function buildAskFeedbackRequestBody(input: {
   return body;
 }
 
+export function safeCitationUrl(value: unknown): string | null {
+  return isDocumentDestination(value) ? value : null;
+}
+
+function sanitizeAnswer(response: AskApiResponse): AskApiResponse {
+  if (response?.type !== 'answer' || response.citations == null) return response;
+  const citations = Array.isArray(response.citations) ? response.citations : [];
+  return {
+    ...response,
+    citations: citations.filter(citation => typeof citation?.title === 'string').map(citation => ({
+      ...citation,
+      url: safeCitationUrl(citation.url),
+    })),
+  };
+}
+
 export function parseAskResponseText(
   raw: string,
   meta: AskResponseMeta = {},
@@ -236,7 +253,7 @@ export function parseAskResponseText(
   }
 
   try {
-    return JSON.parse(trimmed) as AskApiResponse;
+    return sanitizeAnswer(JSON.parse(trimmed) as AskApiResponse);
   } catch {
     // Continue below: gateways such as Cloudflare return HTML error pages.
   }
@@ -308,7 +325,7 @@ export async function readAskStreamResponse(
     }
 
     if (rawEvent.event === 'result') {
-      finalResult = parsed as AskApiResponse;
+      finalResult = sanitizeAnswer(parsed as AskApiResponse);
       handlers.onResult?.(finalResult);
       return;
     }
@@ -386,7 +403,7 @@ export function citationMarker(citation: AskApiCitation, index: number): string 
 }
 
 export function pageUrlFromCitationUrl(url: string | null): string | null {
-  if (!url) return null;
+  if (!isDocumentDestination(url)) return null;
   const hashIndex = url.indexOf('#');
   if (hashIndex < 0) return url;
   return url.slice(0, hashIndex) || url;
@@ -414,7 +431,7 @@ export function groupAskCitationsBySource(
       groups.push(group);
     }
 
-    group.citations.push(citation);
+    group.citations.push({ ...citation, url: safeCitationUrl(citation.url) });
 
     const marker = citationMarker(citation, index);
     if (!group.citationIds.includes(marker)) {

@@ -33,6 +33,10 @@
       "types": "./dist/search/index.d.ts",
       "import": "./dist/search/index.js"
     },
+    "./reader": {
+      "types": "./dist/reader.d.ts",
+      "import": "./dist/reader.js"
+    },
     "./runtime-contract": {
       "types": "./runtime-contract.d.ts",
       "import": "./runtime-contract.mjs"
@@ -54,6 +58,9 @@
     "test": "node --experimental-strip-types --test --test-concurrency=1 tests/**/*.test.ts"
   },
   "dependencies": {
+    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "minisearch": "^7.1.2"
   },
   "devDependencies": {

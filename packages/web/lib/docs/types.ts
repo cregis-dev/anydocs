@@ -25,7 +25,7 @@ export type StudioPageDoc = CorePageDoc<DocContentV1>;
 export type PublishedPageDoc = CorePageDoc<unknown>;
 export type PublishedPageSummary = Pick<
   PublishedPageDoc,
-  'id' | 'lang' | 'slug' | 'title' | 'description' | 'status' | 'template' | 'metadata'
+  'id' | 'lang' | 'slug' | 'title' | 'description' | 'status' | 'template'
 >;
 export type PageDoc = StudioPageDoc;
 export const SUPPORTED_DOCS_LANGUAGES = ['zh', 'en', 'zh-Hans', 'zh-Hant'] as const satisfies readonly DocsLang[];

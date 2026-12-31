@@ -166,3 +166,21 @@ test('buildPublishedSiteLanguageContent emits stable route metadata from publish
     },
   ]);
 });
+
+test('required reviews accept real calendar dates and timestamps, never malformed approval markers', () => {
+  const page = {
+    id: 'example', slug: 'example', lang: 'en', title: 'Example', status: 'published', content: {},
+    review: { required: true, sourceType: 'ai-generated', sourceId: 'fixture' },
+  } as const;
+  const approved = (approvedAt: string) => isPageApprovedForPublication({
+    ...page, review: { ...page.review, approvedAt },
+  });
+  for (const date of ['2026-12-01', '2024-02-29', '2026-12-01T00:00:00Z',
+    '2026-12-01T08:00:00.123+08:00', '2026-12-01T01:02-0700']) {
+    assert.equal(approved(date), true, date);
+  }
+  for (const invalid of ['', ' ', '1', 'not-approved', '2025-02-29', '2026-04-31T08:00Z',
+    '2026-13-01', '2026-09-03T25:00:00Z', '2026-01-01T00:00:00+30:45']) {
+    assert.equal(approved(invalid), false, invalid);
+  }
+});

@@ -82,6 +82,8 @@ function createRuntimeEnv(mode, overrides = {}) {
             projectRoot,
           }),
         }),
+    ...(mode === 'preview' && process.env.ANYDOCS_PREVIEW_SEARCH_ROOT
+      ? { ANYDOCS_PREVIEW_SEARCH_ROOT: process.env.ANYDOCS_PREVIEW_SEARCH_ROOT } : {}),
     ...overrides,
   };
 }

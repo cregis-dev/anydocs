@@ -1,3 +1,11 @@
+import type { InlineNode } from '../types/content.ts';
+
+export function headingText(nodes: InlineNode[]): string {
+  return nodes.map((node) =>
+    node.type === 'text' ? node.text : node.children.map((leaf) => leaf.text).join(''),
+  ).join('').replace(/\s+/g, ' ').trim();
+}
+
 export function slugifyHeadingId(value: string): string {
   return value
     .toLowerCase()
@@ -16,8 +24,22 @@ export function createHeadingIdGenerator() {
       return '';
     }
 
-    const nextCount = (seen.get(base) ?? 0) + 1;
-    seen.set(base, nextCount);
-    return nextCount === 1 ? base : `${base}-${nextCount}`;
+    // Generated suffixes can also be literal headings (e.g. A, A, A-2).
+    let count = (seen.get(base) ?? 0) + 1;
+    let id = count === 1 ? base : `${base}-${count}`;
+    while (seen.has(id)) id = `${base}-${++count}`;
+    seen.set(base, count);
+    seen.set(id, 1);
+    return id;
   };
+}
+
+export function markdownHeadingText(node: unknown): string {
+  if (!node || typeof node !== 'object') {
+    return '';
+  }
+
+  const value = 'value' in node && typeof node.value === 'string' ? node.value : '';
+  const children = 'children' in node && Array.isArray(node.children) ? node.children : [];
+  return `${value}${children.map(markdownHeadingText).join('')}`;
 }

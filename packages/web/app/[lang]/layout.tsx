@@ -6,6 +6,7 @@ import {
   getPublishedContext,
   getPublishedLanguages,
   getPublishedPageSummaries,
+  getPublishedProjectIdentity,
   getPublishedProjectName,
   getReaderSearchFindHref,
   getReaderSearchIndexHref,
@@ -82,10 +83,10 @@ export default async function Layout({
   }
   const docsLang = lang as DocsLang;
 
-  const [{ nav }, pages, projectName, siteTheme, siteNavigation] = await Promise.all([
+  const [{ nav }, pages, project, siteTheme, siteNavigation] = await Promise.all([
     getPublishedContext(docsLang, source.projectId, source.customPath),
     getPublishedPageSummaries(docsLang, source.projectId, source.customPath),
-    getPublishedProjectName(source.projectId, source.customPath),
+    getPublishedProjectIdentity(source.projectId, source.customPath),
     getPublishedSiteTheme(source.projectId, source.customPath),
     getPublishedSiteNavigation(docsLang, source.projectId, source.customPath),
   ]);
@@ -93,7 +94,7 @@ export default async function Layout({
   const ReaderLayout = theme.ReaderLayout;
 
   return (
-    <html lang={resolveDocsLocale(docsLang)} className="cregis-theme" suppressHydrationWarning>
+    <html lang={resolveDocsLocale(docsLang)} data-docs-project={project.id} className="cregis-theme" suppressHydrationWarning>
       <body className="antialiased" suppressHydrationWarning>
         <ReaderLayout
           lang={docsLang}
@@ -102,7 +103,7 @@ export default async function Layout({
           pages={pages}
           searchFindHref={getReaderSearchFindHref(docsLang)}
           searchIndexHref={getReaderSearchIndexHref(docsLang)}
-          projectName={projectName}
+          projectName={project.name}
           siteTheme={siteTheme}
           siteNavigation={siteNavigation}
         >

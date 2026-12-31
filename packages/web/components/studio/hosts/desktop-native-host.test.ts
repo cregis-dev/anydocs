@@ -191,3 +191,29 @@ test('build/preview/getProject delegate to the HTTP host (fetch), never invoke',
   // Delegated ops must not touch native fs / root activation.
   assert.equal(fake.calls.length, 0, 'delegated ops must not invoke native commands');
 });
+
+test('native navigation updates check local top-nav and page references through IPC', async () => {
+  const fake = createFakeInvoke();
+  const host = createDesktopNativeHost({ invoke: fake.invoke, serverBaseUrl: 'http://localhost:9999' });
+  fake.files.set('anydocs.config.json', JSON.stringify({
+    version: 1, projectId: 'p', name: 'Project', languages: ['en'], defaultLanguage: 'en',
+    site: {
+      theme: { id: 'classic-docs' },
+      navigation: { topNav: [{ type: 'nav-group', groupId: 'news', id: 'news-tab', label: 'News' }] },
+    },
+  }));
+  fake.files.set('pages/en/intro.json', JSON.stringify(makePage('intro', 'intro')));
+  const group = { type: 'section' as const, id: 'news', title: 'News', children: [] };
+  const initial = JSON.stringify({ version: 1, items: [group] });
+  fake.files.set('navigation/en.json', initial);
+  const put = (items: NavigationDoc['items']) => host.saveNavigation('en', { version: 1, items }, 'p', PROJECT_PATH);
+  await assert.rejects(put([]), /missing required top-level group "news"/);
+  await assert.rejects(put([group, group]), /duplicate top-level group/);
+  await assert.rejects(put([group, { type: 'page', pageId: 'missing' }]), /missing page/);
+  assert.equal(fake.files.get('navigation/en.json'), initial);
+  const saved = await put([{ ...group, title: 'Latest', children: [{ type: 'page', pageId: 'intro' }] }]);
+  assert.deepEqual(await host.getNavigation('en', 'p', PROJECT_PATH), saved);
+  fake.files.delete('anydocs.config.json');
+  await assert.rejects(put([]));
+  assert.deepEqual(await host.getNavigation('en', 'p', PROJECT_PATH), saved);
+});

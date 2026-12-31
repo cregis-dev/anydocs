@@ -1,4 +1,4 @@
-import type { ApiSourceDoc, ProjectContract, ProjectSiteTopNavItem } from '@anydocs/core';
+import type { ApiSourceDoc, PageReadIssue, ProjectContract, ProjectSiteTopNavItem } from '@anydocs/core';
 
 import type { DocsLang, NavigationDoc, PageDoc } from '@/lib/docs/types';
 
@@ -87,7 +87,7 @@ export interface StudioHost {
     projectId: string,
     projectPath?: string,
   ): Promise<StudioProjectResponse>;
-  getPages(lang: DocsLang, projectId: string, projectPath?: string): Promise<{ pages: PageDoc[] }>;
+  getPages(lang: DocsLang, projectId: string, projectPath?: string): Promise<{ pages: PageDoc[]; issues?: PageReadIssue[] }>;
   getPage(lang: DocsLang, pageId: string, projectId: string, projectPath?: string): Promise<PageDoc>;
   savePage(lang: DocsLang, page: PageDoc, projectId: string, projectPath?: string): Promise<PageDoc>;
   createPage(

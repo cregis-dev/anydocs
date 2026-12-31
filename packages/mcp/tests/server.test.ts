@@ -213,7 +213,7 @@ test('stdio server executes representative tool calls over MCP', async () => {
     assert.equal(projectOpenEnvelope.data?.config?.projectId, 'default');
     assert.equal(projectOpenEnvelope.data?.authoring?.contentFormat, 'doc-content-v1');
     assert.equal(projectOpenEnvelope.data?.authoring?.legacyContentFormat, 'yoopta');
-    assert.equal(projectOpenEnvelope.data?.themeCapabilities?.navigation.topNav, false);
+    assert.equal(projectOpenEnvelope.data?.themeCapabilities?.navigation.topNav, true);
     assert.equal(projectOpenEnvelope.data?.themeCapabilities?.features.search, true);
     assert.ok(projectOpenEnvelope.data?.authoring?.allowedBlockTypes?.includes('codeGroup'));
     assert.ok(projectOpenEnvelope.data?.authoring?.templates?.some((template) => template.id === 'reference'));

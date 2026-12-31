@@ -1,4 +1,4 @@
-import type { NavItem, NavigationDoc } from '@/lib/docs/types';
+import type { NavItem } from '@/lib/docs/types';
 
 export function filterNavPublished(items: NavItem[], publishedIds: Set<string>): NavItem[] {
   const out: NavItem[] = [];
@@ -18,22 +18,7 @@ export function filterNavPublished(items: NavItem[], publishedIds: Set<string>):
   return out;
 }
 
-export function buildBreadcrumbsByPageId(nav: NavigationDoc) {
-  const map = new Map<string, string[]>();
-  const walk = (items: NavItem[], trail: string[]) => {
-    for (const item of items) {
-      if (item.type === 'page') {
-        map.set(item.pageId, trail);
-        continue;
-      }
-      if (item.type === 'link') continue;
-      const nextTrail = item.title ? [...trail, item.title] : trail;
-      walk(item.children, nextTrail);
-    }
-  };
-  walk(nav.items, []);
-  return map;
-}
+export { getGroupLandingPage, buildBreadcrumbsByPageId } from '@anydocs/core/reader';
 
 export function findFirstNavPageId(items: NavItem[]): string | null {
   for (const item of items) {

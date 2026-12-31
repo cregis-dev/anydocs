@@ -1,20 +1,25 @@
-import type { DocContentV1, InlineNode } from '@anydocs/core';
-import { normalizeDocContent, validateDocContentV1 } from '@anydocs/core';
+import type { DocContentV1, PageDoc, ProjectConfig } from '@anydocs/core';
+import { filterPublicPageMetadata, findResolvedProjectPageTemplate, headingText, isPageApprovedForPublication, normalizeDocContent, resolvePublishedBody, validateDocContentV1 } from '@anydocs/core';
 
 import { createHeadingIdGenerator, type TocItem } from './markdown.ts';
 
-function inlineText(nodes: InlineNode[]): string {
-  return nodes
-    .map((node) => {
-      if (node.type === 'text') {
-        return node.text;
-      }
+// Custom template fields use the same allowlist as search and MCP. Unknown
+// templates cannot prove visibility. Untemplated/built-in pages still need
+// their legacy SEO and API metadata during server rendering.
+export function projectReaderMetadata(page: PageDoc, config: ProjectConfig): PageDoc {
+  if (!page.metadata || !page.template || findResolvedProjectPageTemplate(config, page.template)?.builtIn) {
+    return page;
+  }
+  return { ...page, metadata: filterPublicPageMetadata(page, config) };
+}
 
-      return inlineText(node.children);
-    })
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
+// Use the same one-way adaptation as the build, only after approval.
+// The reader never mounts a legacy renderer or writes pages back to disk.
+export function getApprovedReaderPage(page: PageDoc | null): PageDoc | null {
+  if (!page || !isPageApprovedForPublication(page)) return null;
+  const body = resolvePublishedBody(page);
+  if (body.kind === 'markdown') return page;
+  return { ...page, content: body.kind === 'document' ? body.content : page.content, render: undefined };
 }
 
 export function getRenderableDocContent(content: unknown, title: string): DocContentV1 | null {
@@ -36,15 +41,12 @@ export function getRenderableDocContent(content: unknown, title: string): DocCon
   if (
     firstBlock?.type === 'heading' &&
     firstBlock.level === 1 &&
-    inlineText(firstBlock.children) === normalizedTitle
+    headingText(firstBlock.children) === normalizedTitle
   ) {
     blocks.shift();
   }
 
-  if (blocks.length === 0) {
-    return null;
-  }
-
+  // Empty canonical bodies (including a duplicate title alone) are not legacy pages.
   return {
     version: 1,
     blocks,
@@ -61,15 +63,16 @@ export function extractTocFromDocContent(content: DocContentV1 | null): TocItem[
   return content.blocks
     .filter(
       (block): block is Extract<DocContentV1['blocks'][number], { type: 'heading' }> =>
-        block.type === 'heading' && block.level >= 2 && block.level <= 3,
+        // Allocate ids in the same order as CanonicalDocView, including non-TOC h1s.
+        block.type === 'heading',
     )
     .map((block) => {
-      const title = inlineText(block.children).replace(/`/g, '').trim();
+      const title = headingText(block.children);
       return {
         depth: block.level,
         title,
         id: nextHeadingId(title),
       };
     })
-    .filter((item) => item.title && item.id);
+    .filter((item) => item.depth >= 2 && item.title && item.id);
 }

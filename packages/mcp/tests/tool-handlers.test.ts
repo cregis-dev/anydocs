@@ -106,7 +106,7 @@ test('project_open returns canonical config, paths, and enabled languages', asyn
     assert.equal(success.data.config.projectId, 'default');
     assert.deepEqual(success.data.enabledLanguages, ['en']);
     assert.equal(success.data.paths.projectRoot, projectRoot);
-    assert.equal(success.data.themeCapabilities.navigation.topNav, false);
+    assert.equal(success.data.themeCapabilities.navigation.topNav, true);
     assert.equal(success.data.themeCapabilities.features.search, true);
     assert.ok(success.data.themeCapabilities.supportedBlockTypes.includes('codeGroup'));
     assert.equal(success.data.authoring.contentFormat, 'doc-content-v1');

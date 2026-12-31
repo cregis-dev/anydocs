@@ -355,7 +355,8 @@ test('getProjectThemeCapabilities returns the registered project-surface capabil
   assert.equal(atlas.navigation.topNav, true);
   assert.equal(atlas.navigation.topNavGroupSwitching, true);
   assert.equal(atlas.features.search, true);
-  assert.equal(classic.navigation.topNav, false);
+  assert.equal(classic.navigation.topNav, true);
+  assert.equal(classic.navigation.topNavGroupSwitching, true);
   assert.equal(classic.features.i18nSwitcher, true);
   assert.ok(classic.supportedBlockTypes.includes('mermaid'));
   assert.equal(blueprintReview.navigation.topNav, false);
@@ -1317,5 +1318,29 @@ test('loadProjectContract rejects invalid site.url overrides', async () => {
     }
   } finally {
     await rm(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test('top navigation rejects invalid new destinations while old projects remain editable', async (t) => {
+  const repoRoot = await createTempRepoRoot();
+  t.after(() => rm(repoRoot, { recursive: true, force: true }));
+  await writeValidContract(repoRoot);
+  const file = path.join(repoRoot, ANYDOCS_CONFIG_FILE);
+  const config = JSON.parse(await readFile(file, 'utf8'));
+  const nav = (href: string) => ({ topNav: [{ id: 'news', type: 'external' as const, label: 'News', href }] });
+  config.site.navigation = nav('mailto:help@example.org');
+  await writeFile(file, JSON.stringify(config));
+  assert.equal((await loadProjectContract(repoRoot)).ok, true);
+  assert.equal((await updateProjectConfig(repoRoot, { name: 'Changed' })).ok, true);
+  const saved = await readFile(file, 'utf8');
+  assert.deepEqual(JSON.parse(saved).site.navigation, config.site.navigation);
+  for (const href of ['javascript:void(0)', 'data:text/plain,text', '//other.example', '/\\other.example', 'https://', 'mailto:changed@example.org']) {
+    const result = await updateProjectConfig(repoRoot, { site: { navigation: nav(href) } });
+    assert.equal(result.ok, false, href);
+    if (!result.ok) assert.equal(result.error.details.rule, 'site-navigation-top-nav-href');
+    assert.equal(await readFile(file, 'utf8'), saved);
+  }
+  for (const href of ['/reference', '/en/posts?day=1#info', 'https://example.org/news', 'http://localhost:3000']) {
+    assert.equal((await updateProjectConfig(repoRoot, { site: { navigation: nav(href) } })).ok, true);
   }
 });

@@ -7,7 +7,7 @@
 ## 适用范围
 
 - 主题 ID：`classic-docs`
-- 配置位置：`anydocs.config.json -> site.theme`
+- `anydocs.config.json` 中的 `site.theme` 控制外观，`site.navigation.topNav` 控制可选顶栏。
 - 配置来源：
   - 直接编辑项目配置文件
   - 通过 Studio 的 Project Settings 保存
@@ -211,10 +211,46 @@
 
 ---
 
+## 在顶栏增加公告入口
+
+打开 Studio 的 `Project Settings → Reader → Top Navigation`，选择一种入口即可。没有配置有效入口时，Classic 保留原来的侧栏布局，不会自动添加公告。
+
+- **公告在手册内**。在侧栏用 `Add Group` 建立顶级栏目，给各语言版本填相同的 `Group ID`，如 `updates`。旧栏目没有 ID 时，用 `Rename Group` 补填。ID 使用小写英文字母、数字和连接号，同一语言内要唯一。确认各语言的栏目均已保存后，在顶栏设置里点 `Add Group`，选中该栏目，填写各语言名称。
+- **公告在已有网站或固定页面**。点 `Add Link`，填写完整的 HTTP、HTTPS 地址或以单斜线开头的站内路径，如 `/zh-Hant/news/`。可选在新标签页打开。站内固定路径不会随语言切换。
+
+下例假设各语言的顶级栏目 ID 已有 `guide` 和 `updates`。把 `navigation` 合并到现有的 `site` 下，保留其余设置。
+
+```json
+{
+  "site": {
+    "theme": { "id": "classic-docs" },
+    "navigation": {
+      "topNav": [
+        { "id": "docs", "type": "nav-group", "groupId": "guide", "label": { "zh-Hant": "產品手冊", "en": "Manual" } },
+        { "id": "news", "type": "nav-group", "groupId": "updates", "label": { "zh-Hant": "公告", "en": "Announcements" } }
+      ]
+    }
+  }
+}
+```
+
+网站公告可将上例第二项替换为下列配置，发布前换成实际地址。
+
+```json
+{ "id": "news", "type": "external", "href": "https://example.org/news", "label": "公告", "openInNewTab": true }
+```
+
+分组入口打开当前语言下第一篇已发布、已通过所需审核且在菜单中可见的文章。没有可用文章的分组不显示入口。至少两个分组覆盖完整的顶层目录且没有跨组共享的文章时，侧栏才跟随当前分组切换。其余情况保留完整目录。修改后在 CLI 预览中分别检查各语言，静态站点需要重新构建。
+
+---
+
 ## 布局说明
 
 当前 `classic-docs` 的视觉行为如下：
 
+- 宽屏下侧栏、正文和页内目录在同一居中容器内，容器最大宽度 1440px，正文最大宽度 820px。无页内目录的文章沿用相同的正文起点。
+- 桌面端侧栏已可见时，首页隐藏重复的分类浏览面板。窄屏仍提供分类和菜单入口。
+- 二级目录与首篇可见文章同名时，点击标题打开文章，点击箭头单独展开或收起子项。文章顺序保持不变。
 - 左侧顶部品牌区不再显示额外边框容器
 - 不再显示 `DOCUMENTATION` 这类辅助眉标题
 - 左下角语言切换使用紧凑型下拉选择框

@@ -3,6 +3,7 @@
 import type { CSSProperties, MouseEvent } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import type { ProjectSiteTopNavItem } from "@anydocs/core";
+import { isVisibleTopNavItem } from "@anydocs/core/reader";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, Globe2, Menu } from "lucide-react";
@@ -126,7 +127,7 @@ export function AtlasDocsReaderLayout({
   const isReferenceRoute =
     normalizedPathname === referenceRoot ||
     normalizedPathname.startsWith(`${referenceRoot}/`);
-  const topNav = useMemo(() => siteNavigation?.topNav ?? [], [siteNavigation]);
+  const topNav = useMemo(() => (siteNavigation?.topNav ?? []).filter(isVisibleTopNavItem), [siteNavigation]);
   const [optimisticNavState, setOptimisticNavState] = useState<{
     groupId: string;
     sourcePath: string;
@@ -241,8 +242,6 @@ export function AtlasDocsReaderLayout({
           `${normalizeRoutePath(entry.item.href)}/`,
         )));
 
-  const headerOffset = domainNavLinks.length > 0 ? 108 : 60;
-
   const desktopSidebar = (
     <DocsSidebar
       lang={lang}
@@ -271,11 +270,12 @@ export function AtlasDocsReaderLayout({
   return (
     <div
       className={`${ATLAS_DOCS_THEME_CLASS_NAME} min-h-dvh bg-fd-background text-fd-foreground`}
+      data-domain-nav={domainNavLinks.length > 0 || undefined}
       style={themeStyle}
     >
       <header className="sticky top-0 z-40 bg-[color:var(--atlas-header)] backdrop-blur">
         <div className="relative z-30 border-b border-[color:color-mix(in_srgb,var(--fd-border)_78%,white)]">
-          <div className="mx-auto flex h-[64px] max-w-[1600px] items-center gap-4 px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto flex h-[var(--atlas-toolbar-height)] max-w-[1600px] items-center gap-4 px-4 sm:px-6 lg:px-8">
             <Link
               href={`/${lang}`}
               className="flex min-w-0 shrink-0 items-center gap-3"
@@ -632,7 +632,7 @@ export function AtlasDocsReaderLayout({
 
         {domainNavLinks.length ? (
           <div className="relative z-20 hidden border-b border-[color:color-mix(in_srgb,var(--fd-border)_78%,white)] lg:!block">
-            <div className="mx-auto flex h-[50px] max-w-[1600px] items-stretch px-4 sm:px-6 lg:px-8">
+            <div className="mx-auto flex h-[var(--atlas-domains-height)] max-w-[1600px] items-stretch px-4 sm:px-6 lg:px-8">
               <nav className="flex h-full min-w-0 items-stretch gap-7 overflow-x-auto">
                 {domainNavLinks.map((entry) => {
                   const active = isTopNavEntryActive(entry);
@@ -700,15 +700,15 @@ export function AtlasDocsReaderLayout({
           "mx-auto lg:!max-w-[1600px]",
           showReaderSidebar && "lg:!grid lg:!grid-cols-[296px_minmax(0,1fr)]",
         )}
-        style={{ minHeight: `calc(100dvh - ${headerOffset}px)` }}
+        style={{ minHeight: "calc(100dvh - var(--atlas-header-height))" }}
       >
         {showReaderSidebar ? (
           <aside className="hidden border-r border-[color:color-mix(in_srgb,var(--fd-border)_74%,white)] bg-[color:var(--atlas-sidebar-surface)] lg:col-start-1 lg:!block">
             <div
               className="sticky overflow-hidden"
               style={{
-                top: `${headerOffset}px`,
-                height: `calc(100dvh - ${headerOffset}px)`,
+                top: "var(--atlas-header-height)",
+                height: "calc(100dvh - var(--atlas-header-height))",
               }}
             >
               {desktopSidebar}

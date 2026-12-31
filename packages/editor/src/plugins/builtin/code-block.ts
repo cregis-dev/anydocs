@@ -12,7 +12,8 @@ import { isPlateElement, isPlateText, type PlateElementNode, type PlateTextNode 
 function codeBlockToPlate(block: CodeBlock): PlateElementNode {
   const node: PlateElementNode = {
     type: PLATE_CODE_BLOCK,
-    children: [{ text: block.code }],
+    // Enter must split a code line, never the enclosing block or group item.
+    children: block.code.split('\n').map(text => ({ type: 'code_line', children: [{ text }] })),
   };
   if (block.language !== undefined) node.lang = block.language;
   if (block.title !== undefined) node.title = block.title;
@@ -21,11 +22,8 @@ function codeBlockToPlate(block: CodeBlock): PlateElementNode {
 }
 
 function codeBlockFromPlate(node: PlateElementNode): CodeBlock {
-  // `@udecode/plate-code-block` models code blocks as `code_line` element
-  // children (its Enter-key override inserts new code_line nodes). Our
-  // canonical Plate shape is raw text children, but once the user edits a
-  // code block the plugin's shape takes over — accept both: text children
-  // concatenate directly, code_line elements contribute one line each.
+  // Also read older Plate values with raw text children. Inline runs
+  // concatenate directly, while each code_line contributes a full line.
   const lines: string[] = [];
   let pendingText = '';
   for (const child of node.children) {

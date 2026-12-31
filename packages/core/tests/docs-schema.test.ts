@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { filterNavigationToPublished } from '../src/publishing/publication-filter.ts';
 import { validateNavigationDoc, validatePageDoc } from '../src/schemas/docs-schema.ts';
 
 test('validatePageDoc accepts a canonical page document', () => {
@@ -186,4 +187,17 @@ test('validateNavigationDoc rejects invalid group id formats', () => {
       }),
     /group-id-format/,
   );
+});
+
+test('navigation links accept document targets, reject unsupported schemes and filter legacy links from output', () => {
+  const nav = (href: string) => ({ version: 1, items: [{ type: 'folder', title: 'Guide', children: [
+    { type: 'link', title: 'External', href },
+  ] }] });
+  for (const href of ['javascript:void(0)', 'data:text/plain,test', 'jAvA\tscript:void(0)', '//elsewhere', '/\\elsewhere', 'https://']) {
+    assert.throws(() => validateNavigationDoc(nav(href)), /href/i);
+    assert.deepEqual(filterNavigationToPublished(validateNavigationDoc(nav(href), { readLegacy: true }).items, new Set()), []);
+  }
+  for (const href of ['https://example.org', '/here', '#plain', '?i=5', '../other', 'other.md', 'mailto:help@example.org', 'tel:+12345']) {
+    assert.deepEqual(validateNavigationDoc(nav(href)), nav(href));
+  }
 });

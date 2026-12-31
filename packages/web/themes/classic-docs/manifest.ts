@@ -14,8 +14,8 @@ export const classicDocsThemeManifest = {
     supportedBlockTypes: [...DOCS_CANONICAL_BLOCK_TYPES],
     unsupportedBlockTypes: [],
     navigation: {
-      topNav: false,
-      topNavGroupSwitching: false,
+      topNav: true,
+      topNavGroupSwitching: true,
     },
     features: {
       search: true,

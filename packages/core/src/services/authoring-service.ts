@@ -1,11 +1,12 @@
 import path from 'node:path';
 
 import { ValidationError } from '../errors/validation-error.ts';
-import { isPageApprovedForPublication } from '../publishing/publication-filter.ts';
+import { assertValidPageId } from '../utils/slug.ts';
 import { validatePageDoc } from '../schemas/docs-schema.ts';
 import { validatePageAgainstProjectTemplates } from './page-template-service.ts';
 import {
   createNodeDocsRepository,
+  enforcePageReview,
   deletePage as deletePageFromRepository,
   findPageBySlug,
   listPages,
@@ -14,7 +15,7 @@ import {
   loadNavigation,
   updateProjectConfig,
   savePage,
-  saveNavigation,
+  saveProjectNavigation,
 } from '../fs/index.ts';
 import type { DocsLang, NavItem, NavigationDoc, PageDoc, PageRender, PageReview, PageStatus } from '../types/docs.ts';
 import type { ProjectConfig } from '../types/project.ts';
@@ -238,12 +239,6 @@ function ensureUniqueBatchPageIds(pageIds: string[], rule: string): void {
       metadata: { pageId },
     });
   }
-}
-
-function collectRequiredTopLevelGroupIds(contract: Awaited<ReturnType<typeof loadAuthoringContext>>['contract']): string[] {
-  return (contract.config.site.navigation?.topNav ?? [])
-    .filter((item) => item.type === 'nav-group')
-    .map((item) => item.groupId);
 }
 
 function navigationFilePath(projectRoot: string, lang: DocsLang): string {
@@ -500,20 +495,6 @@ function validateAndNormalizePageCandidate<TContent>(
     slug,
   };
 
-  if (normalizedPage.status === 'published' && !isPageApprovedForPublication(normalizedPage)) {
-    throw new ValidationError('Page review must be explicitly approved before publication.', {
-      entity: 'page-doc',
-      rule: 'page-review-must-be-approved-before-publication',
-      remediation: 'Use the explicit approve-for-publication action on reviewed imported or AI-generated content before setting status to published.',
-      metadata: {
-        pageId: normalizedPage.id,
-        lang,
-        reviewRequired: normalizedPage.review?.required ?? false,
-        approvedAt: normalizedPage.review?.approvedAt ?? null,
-      },
-    });
-  }
-
   return normalizedPage;
 }
 
@@ -521,9 +502,10 @@ function validateAndNormalizeProjectPageCandidate<TContent>(
   page: PageDoc<TContent>,
   lang: DocsLang,
   config: ProjectConfig,
+  stored?: PageDoc<TContent>,
 ): PageDoc<TContent> {
   const normalizedPage = validateAndNormalizePageCandidate(page, lang);
-  return validatePageAgainstProjectTemplates(normalizedPage, config);
+  return validatePageAgainstProjectTemplates(enforcePageReview(normalizedPage, stored), config);
 }
 
 function resolveNextRender<TContent>(
@@ -540,6 +522,12 @@ function resolveNextRender<TContent>(
   }
 
   const nextContent = 'content' in patch ? patch.content : existingPage.content;
+  // A legacy render can be the only copy of the document. Re-rendering
+  // unchanged non-canonical content (especially null) can erase it.
+  if (!validateDocContentV1(existingPage.content).ok &&
+      (!('content' in patch) || JSON.stringify(nextContent) === JSON.stringify(existingPage.content))) {
+    return existingPage.render;
+  }
   return renderPageContent(nextContent);
 }
 
@@ -659,7 +647,11 @@ export async function createPagesBatch<TContent = unknown>(
 
   for (const pageInput of input.pages) {
     assertValidAuthoringContent(pageInput.content ?? {}, pageInput.id);
-    if (pagesById.has(pageInput.id)) {
+    // listPages intentionally skips unreadable files. Reserve their paths
+    // before the first write so a later invalid target cannot split the batch.
+    const id = pageInput.id.trim();
+    assertValidPageId(id);
+    if (pagesById.has(id) || await repository.port.exists(pageFilePath(contract.paths.projectRoot, input.lang, id))) {
       throw new ValidationError(`Page "${pageInput.id}" already exists.`, {
         entity: 'page-doc',
         rule: 'page-create-target-must-not-exist',
@@ -740,6 +732,7 @@ export async function updatePage<TContent = unknown>(
       },
       input.lang,
       contract.config,
+      existingPage,
     ),
   );
 
@@ -793,6 +786,7 @@ export async function updatePagesBatch<TContent = unknown>(
       },
       input.lang,
       contract.config,
+      existingPage,
     );
     assertSlugAvailableInPageMap(pagesById, candidate, contract.paths.projectRoot, input.lang);
     pagesById.set(candidate.id, candidate);
@@ -901,16 +895,7 @@ export async function setNavigation(
   input: SetNavigationInput,
 ): Promise<AuthoringNavigationResult> {
   const { contract, repository } = await loadAuthoringContext(input.projectRoot, input.lang);
-  const pages = await listPages(repository, input.lang);
-  const navigation = await saveNavigation(
-    repository,
-    input.lang,
-    input.navigation,
-    {
-      existingPageIds: pages.map((page) => page.id),
-      requiredTopLevelGroupIds: collectRequiredTopLevelGroupIds(contract),
-    },
-  );
+  const navigation = await saveProjectNavigation(repository, input.lang, input.navigation, contract.config);
 
   return {
     filePath: navigationFilePath(contract.paths.projectRoot, input.lang),

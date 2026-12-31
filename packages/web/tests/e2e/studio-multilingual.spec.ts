@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import type { DocsLang } from '@anydocs/core';
 
-import { buildLocalApiUrl, e2eProjectRoot, studioUrl, waitForCliStudioReady, waitForStudioSaved } from './support/studio';
+import { buildLocalApiUrl, e2eProjectRoot, holdNextLocalResponse, studioUrl, waitForCliStudioReady, waitForStudioSaved } from './support/studio';
 import { isCliStudio } from './support/studio-mode';
 
 test.describe.configure({ mode: 'serial' });
@@ -103,9 +103,43 @@ test('[P0] cli studio saves simplified and traditional navigation labels without
     });
     await waitForStudioSaved(page);
     await page.getByRole('button', { name: 'Close Settings', exact: true }).click();
-    await page.getByTestId('studio-language-switcher').click();
-    await page.getByRole('option', { name: '繁體中文', exact: true }).click();
-    await expect(page.getByTestId('studio-language-switcher')).toContainText('繁體中文');
+    const switcher = page.getByTestId('studio-language-switcher');
+    const traditionalNav = path.join(e2eProjectRoot, 'navigation', 'zh-Hant.json');
+    const originalTraditionalNav = await readFile(traditionalNav, 'utf8');
+    const renameFirstGroup = async (title: string) => {
+      await page.getByTestId('studio-nav-section-menu-trigger-0').click();
+      await page.getByTestId('studio-nav-section-rename-button-0').click();
+      await page.getByPlaceholder('Group', { exact: true }).fill(title);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+    };
+    const pending = await holdNextLocalResponse(page, 'navigation', 'PUT');
+    try {
+      await renameFirstGroup('First English edit');
+      await expect(switcher).toBeDisabled();
+      await pending.wait();
+      await renameFirstGroup('Latest English edit');
+      await expect(switcher).toBeDisabled();
+    } finally {
+      pending.release();
+    }
+    await expect.poll(async () => JSON.parse(await readFile(navigationPath, 'utf8')).items[0].title).toBe('Latest English edit');
+    await expect(switcher).toBeEnabled();
+    const loading = await holdNextLocalResponse(page, 'navigation', 'GET');
+    try {
+      await switcher.click();
+      await page.getByRole('option', { name: '繁體中文', exact: true }).click();
+      await loading.wait();
+      await expect(switcher).toContainText('繁體中文');
+      await expect(switcher).toBeDisabled();
+      await expect(page.getByTestId('studio-create-menu-trigger')).toBeDisabled();
+    } finally {
+      loading.release();
+    }
+    await expect(switcher).toBeEnabled();
+    await expect(page.getByTestId('studio-create-menu-trigger')).toBeEnabled();
+    await expect(page.getByTestId('studio-nav-section-0')).not.toContainText('Latest English edit');
+    await waitForStudioSaved(page);
+    expect(await readFile(traditionalNav, 'utf8')).toBe(originalTraditionalNav);
   } finally {
     // The CLI P0 specs share a temporary project; return it to the state this test found.
     await page.close();
@@ -286,10 +320,18 @@ for (const scenario of [
         await page.goto(`${server.origin}/zh-Hans/reference/wallet-api/listWallets/`);
         await expect(page.getByRole('heading', { name: '查询钱包余额', exact: true })).toBeVisible();
         await expect(page.getByRole('heading', { name: '请求', exact: true })).toBeVisible();
+        const apiIndex = JSON.parse(await readFile(path.join(build.artifactRoot, 'search-find.zh-Hans.json'), 'utf8'));
+        const targets = Object.values(apiIndex.index.storedFields).map((row) => (row as { href: string }).href);
+        expect(targets).toContain('/zh-Hans/reference/wallet-api/listWallets');
+        expect(targets).toContain('/zh-Hans/reference/wallet-api-en/listWallets');
+        await page.goto(`${server.origin}/zh-Hans/reference/wallet-api/hansOnly/`);
         await page.getByRole('button', { name: '查找页面、章节或关键词', exact: true }).click();
         await page.getByRole('textbox', { name: '查找页面、章节或关键词', exact: true }).fill('余额');
-        await expect(page.getByRole('dialog').getByRole('link', { name: /查询钱包余额/ })).toBeVisible();
-        await page.getByRole('button', { name: '关闭搜索', exact: true }).click();
+        const result = page.getByRole('dialog').getByRole('link', { name: /查询钱包余额/ });
+        await expect(result).toHaveAttribute('href', /^\/zh-Hans\/reference\/wallet-api\/listWallets\/?$/);
+        await result.click();
+        await expect(page).toHaveURL(/\/zh-Hans\/reference\/wallet-api\/listWallets\/?$/);
+        await expect(page.getByRole('heading', { name: '查询钱包余额', exact: true })).toBeVisible();
         await page.getByRole('button', { name: '切换语言', exact: true }).click();
         await page.getByRole('menuitem', { name: 'English', exact: true }).click();
         await expect(page).toHaveURL(/\/en\/reference\/wallet-api\/listWallets\/?$/);

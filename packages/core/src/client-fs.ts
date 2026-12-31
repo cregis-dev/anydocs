@@ -11,6 +11,7 @@
  * the main barrel — they are erased at compile time and pull no runtime code.
  */
 export * from './fs/docs-repository.ts';
+export * from './fs/editable-pages.ts';
 export * from './fs/api-source-repository.ts';
 export * from './fs/desktop-fs-adapter.ts';
 export * from './fs/file-system-port.ts';

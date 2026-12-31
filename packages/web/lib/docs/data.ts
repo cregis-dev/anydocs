@@ -1,10 +1,10 @@
 import 'server-only';
+import { isVisibleTopNavItem } from '@anydocs/core/reader';
 
 import { cookies } from 'next/headers';
 
 import {
   buildPublishedSiteLanguageContent,
-  isPageApprovedForPublication,
   type ProjectSiteTopNavItem,
   type ProjectSiteNavigation,
   type ProjectSiteTheme,
@@ -16,6 +16,7 @@ import {
   loadNavigation,
   loadStudioProjectContract,
 } from '@/lib/docs/fs';
+import { getApprovedReaderPage } from '@/lib/docs/canonical-reader';
 import { getPublishedApiSources } from '@/lib/docs/api-sources';
 import { sanitizeCookieDocsSource, type DocsRuntimeSource } from '@/lib/docs/request-source';
 import type { DocsLang, NavigationDoc, PublishedPageDoc, PublishedPageSummary } from '@/lib/docs/types';
@@ -102,10 +103,14 @@ export async function getPublishedThemeId(projectId: string = '', customPath?: s
   return (await getPublishedSiteTheme(projectId, customPath)).id;
 }
 
-export async function getPublishedProjectName(projectId: string = '', customPath?: string): Promise<string> {
+export async function getPublishedProjectIdentity(projectId: string = '', customPath?: string) {
   const source = resolveDataSource(projectId, customPath);
-  const contract = await loadStudioProjectContract(source.projectId, source.customPath);
-  return contract.config.name;
+  const { config } = await loadStudioProjectContract(source.projectId, source.customPath);
+  return { id: config.projectId, name: config.name };
+}
+
+export async function getPublishedProjectName(projectId: string = '', customPath?: string): Promise<string> {
+  return (await getPublishedProjectIdentity(projectId, customPath)).name;
 }
 
 export async function getPublishedSiteUrl(projectId: string = '', customPath?: string): Promise<string | undefined> {
@@ -129,20 +134,24 @@ export async function getPublishedSiteNavigation(
   const contract = await loadStudioProjectContract(source.projectId, source.customPath);
   const configuredNavigation = contract.config.site.navigation;
   const targetLang = lang ?? contract.config.defaultLanguage;
-  const apiSources = await getPublishedApiSources(targetLang, source.projectId, source.customPath);
   const referenceHref = `/${targetLang}/reference`;
 
   // 显式配置：约定 external 项 href 以 "/reference" 开头（不含语言前缀），按当前语言补全为
   // /<lang>/reference[...]。这样一份 config 在所有语言下都指向正确的本语言 reference 路由。
-  const topNav: ProjectSiteTopNavItem[] = (configuredNavigation?.topNav ?? []).map((item) => {
+  const topNav: ProjectSiteTopNavItem[] = (configuredNavigation?.topNav ?? []).filter(isVisibleTopNavItem).map((item) => {
     if (item.type === 'external' && (item.href === '/reference' || item.href.startsWith('/reference/'))) {
       return { ...item, href: `/${targetLang}${item.href}` };
     }
     return item;
   });
 
+  // Classic's header is opt-in, including on sites with published APIs.
+  if (contract.config.site.theme.id === 'classic-docs') {
+    return topNav.length ? { topNav } : undefined;
+  }
+  const apiSources = await getPublishedApiSources(targetLang, source.projectId, source.customPath);
   if (apiSources.length === 0) {
-    return topNav.length > 0 ? { topNav } : configuredNavigation;
+    return topNav.length > 0 ? { topNav } : undefined;
   }
 
   // 兜底：项目有 published api-source 但未显式配置任何 reference 入口时，自动补一个聚合 tab。
@@ -156,7 +165,7 @@ export async function getPublishedSiteNavigation(
     });
   }
 
-  return topNav.length > 0 ? { topNav } : configuredNavigation;
+  return topNav.length > 0 ? { topNav } : undefined;
 }
 
 export async function getPublishedSite(lang: DocsLang, projectId: string = '', customPath?: string) {
@@ -183,7 +192,9 @@ export async function getPublishedPageSummaries(
   customPath?: string,
 ): Promise<PublishedPageSummary[]> {
   const pages = await getPublishedPages(lang, projectId, customPath);
-  return pages.map(({ id, lang, slug, title, description, status, template, metadata }) => ({
+  // These summaries cross the server/client boundary on every page.
+  // Sidebar and search need no custom fields, including legacy metadata.
+  return pages.map(({ id, lang, slug, title, description, status, template }) => ({
     id,
     lang,
     slug,
@@ -191,7 +202,6 @@ export async function getPublishedPageSummaries(
     description,
     status,
     template,
-    metadata,
   }));
 }
 
@@ -202,9 +212,7 @@ export async function getPublishedNavigation(lang: DocsLang, projectId: string =
 export async function getPublishedPageBySlug(lang: DocsLang, slug: string, projectId: string = '', customPath?: string) {
   const source = resolveDataSource(projectId, customPath);
   const page = await findPublishedPageBySlugRaw(lang, slug, source.projectId, source.customPath);
-  if (!page) return null;
-  if (!isPageApprovedForPublication(page)) return null;
-  return page;
+  return getApprovedReaderPage(page);
 }
 
 export async function getPublishedContext(

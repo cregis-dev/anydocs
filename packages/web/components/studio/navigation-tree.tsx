@@ -148,7 +148,8 @@ const Row = ({
   >
     <div
       role="button"
-      tabIndex={0}
+      aria-disabled={!onClick || undefined}
+      tabIndex={onClick ? 0 : -1}
       onClick={onClick}
       onKeyDown={(event) => handlePseudoButtonKeyDown(event, onClick)}
       className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
@@ -549,7 +550,7 @@ export function NavigationTree({
           hidden={hidden}
           leading={<FileText className={statusIconClass} />}
           title={title}
-          onClick={select}
+          onClick={p ? select : undefined}
           actions={
             <Menu
               open={isMenuOpen}
@@ -560,6 +561,7 @@ export function NavigationTree({
                   variant="ghost"
                   size="icon"
                   className="size-8"
+                  disabled={!p}
                   data-testid={`studio-nav-page-menu-trigger-${item.pageId}`}
                   onClick={(e) => {
                     e.stopPropagation();

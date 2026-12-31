@@ -394,6 +394,28 @@ test('codeBlock: multi-line code with no language round-trips', () => {
   }
 });
 
+test('codeGroup preserves edited Plate code lines, empty lines, metadata and untouched siblings', () => {
+  const normalizedText = { type: 'code_line', text: 'pnpm build' };
+  const doc = plateToDocContent([{
+    type: 'code_group', id: 'group', children: [
+      { type: 'code_block', id: 'cli', lang: 'sh', title: 'CLI', children: [normalizedText] },
+      { type: 'code_block', id: 'api', lang: 'ts', title: 'API', children: [
+        { type: 'code_line', children: [{ text: 'const ' }, { text: 'x = 1' }] },
+        { type: 'code_line', children: [{ text: '' }] },
+        { type: 'code_line', children: [{ text: 'return x' }] },
+        { type: 'code_line', children: [{ text: '' }] },
+      ] },
+      { type: 'code_block', children: [{ text: 'unchanged' }] },
+    ],
+  }]);
+  assert.deepEqual(doc.blocks, [{ type: 'codeGroup', id: 'group', items: [
+    { id: 'cli', language: 'sh', title: 'CLI', code: 'pnpm build' },
+    { id: 'api', language: 'ts', title: 'API', code: 'const x = 1\n\nreturn x\n' },
+    { code: 'unchanged' },
+  ] }]);
+  assert.deepEqual(roundTrip(doc), doc);
+});
+
 test('codeGroup: empty items array round-trips', () => {
   const input: DocContentV1 = {
     version: 1,
@@ -459,4 +481,32 @@ test('list items preserve optional id fields', () => {
     ],
   };
   assert.deepEqual(roundTrip(input), input);
+});
+
+test('table cell paragraph boundaries survive saving and reopening without splitting inline runs', () => {
+  const doc = plateToDocContent([{
+    type: 'table', id: 'currencies', children: [{
+      type: 'tr', id: 'network', children: [
+        { type: 'th', id: 'name', children: [{ text: 'Arbitrum' }, { text: ' One', bold: true }] },
+        { type: 'td', id: 'tokens', children: [
+          { type: 'p', children: [{ text: 'ETH', bold: true }] },
+          { type: 'p', children: [{ text: '' }] },
+          { type: 'p', children: [{ text: '• ' }, { type: 'a', href: '/usdc', children: [{ text: 'USDC' }] }] },
+          { text: 'more' }, { text: ' tokens' },
+        ] },
+      ],
+    }],
+  }]);
+  const table = doc.blocks[0];
+  assert.equal(table.type, 'table');
+  const [name, tokens] = table.rows[0].cells;
+  assert.equal(name.header, true);
+  assert.equal(name.children.length, 2);
+  assert.equal(tokens.id, 'tokens');
+  assert.deepEqual(tokens.children[0], { type: 'text', text: 'ETH', marks: ['bold'] });
+  assert.equal(tokens.children.map((node) => node.type === 'link' ? node.href : node.text).join(''), 'ETH\n\n• /usdc\nmore tokens');
+  const reopened = docContentToPlate(doc);
+  const firstCell = (reopened[0].children[0] as { children: Array<{ children: { type: string }[] }> }).children[0];
+  assert.equal(firstCell.children[0].type, 'p');
+  assert.deepEqual(plateToDocContent(reopened), doc);
 });

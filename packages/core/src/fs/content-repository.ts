@@ -16,24 +16,10 @@ import {
   assertProjectContractStructure,
   createProjectPathContract,
 } from './project-paths.ts';
-import { initializeDocsRepository, listPages, loadNavigation, saveNavigation } from './docs-repository.ts';
+import {
+  collectReferencedTopNavGroupIds, collectTopLevelGroupIds, initializeDocsRepository, listPages, loadNavigation, saveNavigation,
+} from './docs-repository.ts';
 import { createNodeDocsRepository } from './node-fs-port.ts';
-
-function collectReferencedTopNavGroupIds(config: ProjectConfig): string[] {
-  return (config.site.navigation?.topNav ?? [])
-    .filter((item) => item.type === 'nav-group')
-    .map((item) => item.groupId);
-}
-
-function collectTopLevelGroupIds(items: Awaited<ReturnType<typeof loadNavigation>>['items']): string[] {
-  return items.flatMap((item) =>
-    item.type === 'section' || item.type === 'folder'
-      ? item.id
-        ? [item.id]
-        : []
-      : [],
-  );
-}
 
 async function assertTopNavGroupsExistForLanguages(
   config: ProjectConfig,
@@ -49,22 +35,7 @@ async function assertTopNavGroupsExistForLanguages(
 
   for (const language of config.languages) {
     const navigation = preparedNavigation.get(language) ?? await loadNavigation(repository, language);
-    const topLevelGroupIds = collectTopLevelGroupIds(navigation.items);
-    const seen = new Set<string>();
-
-    for (const groupId of topLevelGroupIds) {
-      if (!seen.has(groupId)) {
-        seen.add(groupId);
-        continue;
-      }
-
-      throw new ValidationError(`Navigation for "${language}" contains duplicate top-level group id "${groupId}".`, {
-        entity: 'navigation-doc',
-        rule: 'navigation-top-level-group-id-unique',
-        remediation: 'Use unique ids for top-level section and folder items in each language navigation file.',
-        metadata: { lang: language, groupId },
-      });
-    }
+    const seen = collectTopLevelGroupIds(navigation.items, language);
 
     for (const groupId of requiredGroupIds) {
       if (seen.has(groupId)) {
@@ -92,7 +63,7 @@ async function prepareNewLanguageNavigation(current: ProjectContract, nextConfig
   const source = await loadNavigation(repository, current.config.defaultLanguage);
   for (const language of newLanguages) {
     const navigation = await loadNavigation(repository, language);
-    const existingGroupIds = new Set(collectTopLevelGroupIds(navigation.items));
+    const existingGroupIds = collectTopLevelGroupIds(navigation.items, language);
     const additions: NavigationDoc['items'] = [];
     for (const groupId of requiredGroupIds) {
       if (existingGroupIds.has(groupId)) continue;
@@ -202,7 +173,7 @@ export async function loadProjectContract(
     );
 
     const rawConfig = await readProjectConfigFile(configPath);
-    const config = validateProjectConfig(rawConfig);
+    const config = validateProjectConfig(rawConfig, { legacyTopNav: 'read' });
     if (projectId && config.projectId !== projectId) {
       throw new ValidationError(
         `Project configuration at "${configPath}" declares projectId "${config.projectId}" but the requested project is "${projectId}".`,
@@ -309,7 +280,7 @@ export async function updateProjectConfig(
       ...(patch.build !== undefined ? { build: patch.build } : currentConfig.build ? { build: currentConfig.build } : {}),
       projectId: currentConfig.projectId,
       version: currentConfig.version,
-    });
+    }, { legacyTopNav: currentConfig.site.navigation?.topNav });
     const nextPaths = createProjectPathContract(repoRoot, nextConfig);
     const preparedNavigation = await prepareNewLanguageNavigation(contractResult.value, nextConfig);
     await assertTopNavGroupsExistForLanguages(nextConfig, nextPaths, preparedNavigation);

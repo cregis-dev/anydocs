@@ -6,13 +6,13 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
 } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   ArrowUp,
@@ -30,6 +30,7 @@ import {
   readAskStreamResponse,
   resolveAskStreamEndpoint,
   type AskApiClarifyOption,
+  safeCitationUrl,
   type AskApiCitation,
 } from "@/components/ask-ai-api";
 import {
@@ -43,11 +44,12 @@ import {
 } from "@/components/ask-ai-shared";
 import { useAskStreamBuffer } from "@/components/use-ask-stream-buffer";
 import { getDocsUiCopy } from "@/components/docs/docs-ui-copy";
+import { useHydrated } from "@/components/docs/use-hydrated";
+import { SearchStart, useReaderSearchIndex, useSearchResultNavigation, useSearchShortcut } from "@/components/docs/search-start";
+import { rememberSearch } from "@/lib/docs/search-history";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  type LoadedReaderSearchIndex,
-  loadPreferredReaderSearchIndex,
   searchReaderIndex,
 } from "@/lib/docs/search";
 import { pickLocalizedText, type DocsLang } from "@/lib/docs/types";
@@ -182,10 +184,11 @@ function SourceList({
           const className =
             "block rounded-lg border border-[color:var(--docs-divider,var(--fd-border))] bg-[color:var(--ask-ai-panel-subtle,var(--fd-muted))] p-3 transition hover:bg-[color:var(--docs-sidebar-hover,var(--fd-muted))]";
 
-          return citation.url ? (
+          const href = safeCitationUrl(citation.url);
+          return href ? (
             <a
               key={`${citation.citation_id}-${citation.url}-${index}`}
-              href={citation.url}
+              href={href}
               className={className}
             >
               {body}
@@ -390,6 +393,7 @@ export function SearchAskPanel({
   triggerTextClassName,
   shortcutClassName,
   resultsClassName,
+  restoreTriggerFocus,
 }: {
   lang: DocsLang;
   findHref?: string;
@@ -403,15 +407,19 @@ export function SearchAskPanel({
   triggerTextClassName?: string;
   shortcutClassName?: string;
   resultsClassName?: string;
+  restoreTriggerFocus?: boolean;
 }) {
+  const hydrated = useHydrated();
   const docsName = getDocumentationName(documentationName, lang);
   const copy = getDocsUiCopy(lang);
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("search");
   const [q, setQ] = useState("");
-  const [idx, setIdx] = useState<LoadedReaderSearchIndex | null>(null);
+  const [askDraft, setAskDraft] = useState("");
+  const tabId = useId();
+
   const [searchIndexRequested, setSearchIndexRequested] = useState(false);
+  const idx = useReaderSearchIndex(lang, findHref, indexHref, open && mode === "search" && searchIndexRequested, q);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [askMessages, setAskMessages] = useState<AskMessage[]>([]);
   const [isAskLoading, setIsAskLoading] = useState(false);
@@ -435,10 +443,9 @@ export function SearchAskPanel({
   const resolvedPlaceholder = mode === "ask" ? askPlaceholder : searchPlaceholder;
 
   const shortcutLabel =
-    typeof navigator !== "undefined" &&
-    /mac|iphone|ipad|ipod/i.test(navigator.platform)
-      ? "⌘K"
-      : "Ctrl K";
+    hydrated && !/mac|iphone|ipad|ipod/i.test(navigator.platform)
+      ? "Ctrl K"
+      : "⌘K";
 
   const appendToAskMessage = useCallback((id: string, text: string) => {
     setAskMessages((prev) =>
@@ -465,6 +472,8 @@ export function SearchAskPanel({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       closeDialog();
+      setMode("search");
+      setAskDraft("");
       setQ("");
       setActiveIndex(-1);
       return;
@@ -485,27 +494,6 @@ export function SearchAskPanel({
   };
 
   useEffect(() => {
-    if (!searchIndexRequested) {
-      return;
-    }
-
-    let cancelled = false;
-    loadPreferredReaderSearchIndex(lang, { findHref, indexHref })
-      .then((data) => {
-        if (cancelled) return;
-        setIdx(data);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setIdx(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [findHref, indexHref, lang, searchIndexRequested]);
-
-  useEffect(() => {
     if (open && mode === "search") {
       requestSearchIndex();
     }
@@ -524,33 +512,20 @@ export function SearchAskPanel({
     return () => {
       window.cancelAnimationFrame(frame);
     };
-  }, [mode, open]);
+  }, [open]);
 
+  const triggerRef = useSearchShortcut(openWithSeed);
   useEffect(() => {
-    function onGlobalShortcut(event: KeyboardEvent) {
-      const target = event.target;
-      const isEditable =
-        target instanceof HTMLElement &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
+    if (restoreTriggerFocus) triggerRef.current?.focus({ preventScroll: true });
+  }, [restoreTriggerFocus, triggerRef]);
 
-      if (isEditable) {
-        return;
-      }
+  const { openResult, onCloseAutoFocus } = useSearchResultNavigation(lang, q, () => handleOpenChange(false));
 
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        openWithSeed();
-      }
-    }
-
-    window.addEventListener("keydown", onGlobalShortcut);
-    return () => {
-      window.removeEventListener("keydown", onGlobalShortcut);
-    };
-  }, []);
+  function selectRecent(query: string) {
+    setQ(query);
+    setActiveIndex(-1);
+    inputRef.current?.focus();
+  }
 
   useEffect(() => {
     return () => {
@@ -560,11 +535,12 @@ export function SearchAskPanel({
   }, [clearBufferedText]);
 
   useEffect(() => {
+    if (mode !== "ask") return;
     scrollRef.current?.scrollTo({
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [askMessages]);
+  }, [askMessages, mode]);
 
   const results = useMemo(() => {
     const query = q.trim();
@@ -596,6 +572,7 @@ export function SearchAskPanel({
   }, [mode, resolvedActiveIndex]);
 
   function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       openWithSeed();
@@ -616,19 +593,25 @@ export function SearchAskPanel({
   }
 
   function handleSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (mode !== "search" || !results.length) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+      return;
+    }
+    if (mode !== "search") return;
+    if (!results.length) {
+      if (event.key === "Enter" && idx) rememberSearch(lang, q);
+      return;
+    }
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((current) => (current + 1) % results.length);
+      setActiveIndex((resolvedActiveIndex + 1) % results.length);
       return;
     }
 
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((current) =>
-        current <= 0 ? results.length - 1 : current - 1,
-      );
+      setActiveIndex((resolvedActiveIndex + results.length - 1) % results.length);
       return;
     }
 
@@ -636,8 +619,7 @@ export function SearchAskPanel({
       const result = results[resolvedActiveIndex] ?? results[0];
       if (!result) return;
       event.preventDefault();
-      handleOpenChange(false);
-      router.push(result.href ?? `/${lang}/${result.slug}`);
+      openResult(result.href ?? `/${lang}/${result.slug}`);
     }
   }
 
@@ -680,7 +662,7 @@ export function SearchAskPanel({
     const userMessage = createAskMessage("user", options.displayQuestion ?? question);
     const assistantMessage = createAskMessage("assistant", "");
     setAskMessages((prev) => [...prev, userMessage, assistantMessage]);
-    setQ("");
+    setAskDraft("");
     setIsAskLoading(true);
 
     const requestBody = JSON.stringify(
@@ -774,7 +756,7 @@ export function SearchAskPanel({
     event?.preventDefault();
     if (mode !== "ask") return;
 
-    const question = q.trim();
+    const question = askDraft.trim();
     await runAskRequest(question);
   };
 
@@ -802,6 +784,10 @@ export function SearchAskPanel({
         <DialogPrimitive.Trigger asChild>
           <button
             type="button"
+            ref={triggerRef}
+            data-docs-search-trigger
+            disabled={!hydrated}
+            aria-keyshortcuts="Control+K Meta+K"
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-label={triggerLabel}
@@ -809,8 +795,8 @@ export function SearchAskPanel({
               "flex h-10 w-full items-center gap-3 rounded-lg border border-[color:var(--docs-search-border,var(--fd-border))] bg-[color:var(--docs-search-background,var(--fd-muted))] px-4 text-left text-sm text-[color:var(--docs-body-copy,var(--fd-foreground))] shadow-none transition-colors hover:border-[color:var(--docs-search-border,var(--fd-border))] hover:bg-[color:var(--docs-search-results-background,var(--fd-card))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ask-ai-ring,var(--fd-ring))]",
               inputClassName,
             )}
-            onClick={() => openWithSeed()}
-            onKeyDown={handleTriggerKeyDown}
+            onClick={hydrated ? () => openWithSeed() : undefined}
+            onKeyDown={hydrated ? handleTriggerKeyDown : undefined}
           >
             <Search className="h-4 w-4 shrink-0 text-[color:var(--docs-search-placeholder,var(--fd-muted-foreground))]" />
             <span
@@ -836,6 +822,7 @@ export function SearchAskPanel({
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(15,23,42,0.40)] backdrop-blur-[6px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
           <DialogPrimitive.Content
+            onCloseAutoFocus={onCloseAutoFocus}
             className={cn(
               "fixed left-1/2 top-[9vh] z-50 flex max-h-[82vh] w-[min(92vw,52rem)] -translate-x-1/2 flex-col overflow-hidden rounded-[24px] border border-[rgba(15,23,42,0.08)] bg-[color:var(--docs-search-results-background,var(--fd-card))] shadow-[0_32px_80px_rgba(15,23,42,0.22)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
               portalClassName,
@@ -853,26 +840,34 @@ export function SearchAskPanel({
 
             <div className="border-b border-[rgba(15,23,42,0.08)] bg-[color:var(--ask-ai-header,var(--fd-muted))] px-4 py-4 sm:px-5">
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 text-[15px] font-semibold text-fd-foreground">
-                  <Search className="size-4 text-[color:var(--docs-search-placeholder,var(--fd-muted-foreground))]" />
-                  <span>{triggerLabel}</span>
-                </div>
-                <div className="inline-flex rounded-lg border border-[color:var(--docs-divider,var(--fd-border))] bg-white/80 p-1">
+                <div role="tablist" aria-label={triggerLabel}
+                  className="grid w-full grid-cols-2 rounded-lg border border-[color:var(--docs-divider,var(--fd-border))] bg-white/80 p-1">
                   {(["search", "ask"] as const).map((nextMode) => {
                     const active = mode === nextMode;
                     return (
                       <button
                         key={nextMode}
                         type="button"
+                        id={`${tabId}-${nextMode}`}
+                        role="tab"
+                        aria-selected={active}
+                        aria-controls={tabId}
+                        tabIndex={active ? 0 : -1}
                         onClick={() => {
                           setMode(nextMode);
                           setActiveIndex(-1);
-                          if (nextMode === "search") {
-                            requestSearchIndex();
-                          }
+                          inputRef.current?.focus();
+                        }}
+                        onKeyDown={(event) => {
+                          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                          event.preventDefault();
+                          const next = event.key === "Home" ? "search" : event.key === "End" ? "ask"
+                            : nextMode === "ask" ? "search" : "ask";
+                          setMode(next);
+                          document.getElementById(`${tabId}-${next}`)?.focus();
                         }}
                         className={cn(
-                          "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition",
+                          "inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition",
                           active
                             ? "bg-[color:var(--ask-ai-primary,var(--fd-primary))] text-[color:var(--ask-ai-primary-foreground,var(--fd-primary-foreground))] shadow-sm"
                             : "text-fd-muted-foreground hover:bg-fd-muted hover:text-fd-foreground",
@@ -902,12 +897,14 @@ export function SearchAskPanel({
                 )}
                 <Input
                   ref={inputRef}
-                  value={q}
+                  value={mode === "ask" ? askDraft : q}
                   onChange={(event) => {
-                    if (mode === "search") {
-                      requestSearchIndex();
+                    if (mode === "ask") {
+                      setAskDraft(event.target.value);
+                    } else {
+                      setActiveIndex(-1);
+                      setQ(event.target.value);
                     }
-                    setQ(event.target.value);
                   }}
                   onFocus={() => {
                     if (mode === "search") {
@@ -915,14 +912,14 @@ export function SearchAskPanel({
                     }
                   }}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder={resolvedPlaceholder}
+                  placeholder={mode === "ask" ? askPlaceholder : copy.search.startTyping}
                   aria-label={resolvedPlaceholder}
                   className="h-auto border-0 bg-transparent px-0 py-0 text-[20px] font-medium tracking-[-0.02em] text-[color:var(--docs-body-copy,var(--fd-foreground))] shadow-none placeholder:text-[color:var(--docs-search-placeholder,var(--fd-muted-foreground))] focus-visible:ring-0"
                 />
                 {mode === "ask" ? (
                   <button
                     type="submit"
-                    disabled={!q.trim() || isAskLoading}
+                    disabled={!askDraft.trim() || isAskLoading}
                     className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--ask-ai-primary,var(--fd-primary))] text-[color:var(--ask-ai-primary-foreground,var(--fd-primary-foreground))] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <ArrowUp className="size-5" />
@@ -944,7 +941,14 @@ export function SearchAskPanel({
               </form>
             </div>
 
-            <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <div role="status" className="sr-only">
+              {mode === "search" && resolvedActiveIndex >= 0 && [
+                results[resolvedActiveIndex].title,
+                results[resolvedActiveIndex].sectionTitle,
+              ].filter(Boolean).join(" · ")}
+            </div>
+            <div ref={scrollRef} id={tabId} role="tabpanel" aria-labelledby={`${tabId}-${mode}`}
+              className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
               {mode === "ask" ? (
                 <div className="space-y-3">
                   <AskConversation
@@ -975,27 +979,7 @@ export function SearchAskPanel({
                   </div>
                 </div>
               ) : !q.trim() ? (
-                <div className="space-y-4 rounded-[20px] border border-[rgba(15,23,42,0.06)] bg-white/80 px-5 py-5">
-                  <div>
-                    <div className="text-[15px] font-semibold text-fd-foreground">
-                      {copy.search.startTyping}
-                    </div>
-                    <div className="mt-1 text-sm leading-6 text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                      {copy.sidebar.searchHint}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2 text-xs text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                    <span className="rounded-full border border-[rgba(15,23,42,0.08)] bg-white px-3 py-1.5">
-                      {copy.search.pagesLabel}
-                    </span>
-                    <span className="rounded-full border border-[rgba(15,23,42,0.08)] bg-white px-3 py-1.5">
-                      {copy.search.sectionsLabel}
-                    </span>
-                    <span className="rounded-full border border-[rgba(15,23,42,0.08)] bg-white px-3 py-1.5">
-                      {copy.search.contentLabel}
-                    </span>
-                  </div>
-                </div>
+                <SearchStart lang={lang} onSelect={selectRecent} />
               ) : !idx ? (
                 <div className="space-y-3 rounded-[20px] border border-[rgba(15,23,42,0.06)] bg-white/80 px-5 py-5">
                   <div className="text-sm text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
@@ -1047,7 +1031,7 @@ export function SearchAskPanel({
                           ref={(node) => {
                             itemRefs.current[index] = node;
                           }}
-                          aria-selected={isActive}
+                          aria-current={isActive ? "true" : undefined}
                           className={cn(
                             "group relative flex items-start gap-3 rounded-[16px] px-3 py-3 transition",
                             isActive
@@ -1056,7 +1040,7 @@ export function SearchAskPanel({
                             isSectionResult &&
                               "ml-3 pl-5 before:absolute before:bottom-3 before:left-0 before:top-3 before:w-px before:bg-[rgba(15,23,42,0.10)]",
                           )}
-                          onClick={() => handleOpenChange(false)}
+                          onClick={(event) => openResult(href, event)}
                           onMouseEnter={() => setActiveIndex(index)}
                         >
                           <span

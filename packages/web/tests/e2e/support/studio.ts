@@ -54,3 +54,21 @@ export async function waitForStudioSaved(page: Page) {
     timeout: 15000,
   });
 }
+
+// Let the CLI complete the request but delay delivery to Studio so the
+// test can exercise edits and language changes with a response in flight.
+export async function holdNextLocalResponse(page: Page, resource: 'navigation' | 'project' | 'page', method: 'GET' | 'PUT') {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let held = false;
+  let ready = false;
+  await page.route(`**/api/local/${resource}?*`, async (route) => {
+    if (held || route.request().method() !== method) return route.continue();
+    held = true;
+    const response = await route.fetch();
+    ready = true;
+    await gate;
+    await route.fulfill({ response });
+  });
+  return { release, wait: () => expect.poll(() => ready, { timeout: 15000 }).toBe(true) };
+}

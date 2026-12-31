@@ -46,6 +46,7 @@ test('[P0] cli studio covers navigation group and link operations @p0', async ({
   await page.getByTestId('studio-create-group-button').click();
   await expect(page.getByText('Add Group')).toBeVisible();
   await page.getByPlaceholder('Group').fill('Regression Group');
+  await page.getByLabel('Group ID (optional)').fill('regression-updates');
   await expect(page.getByText('请选择语言')).toHaveCount(0);
   await page.getByRole('button', { name: 'Create Group' }).click();
   await waitForStudioSaved(page);
@@ -53,6 +54,7 @@ test('[P0] cli studio covers navigation group and link operations @p0', async ({
   let navigation = await readNavigation();
   const sectionIndex = navigation.items.findIndex((item) => item.title === 'Regression Group');
   expect(sectionIndex).toBeGreaterThanOrEqual(0);
+  expect(navigation.items[sectionIndex]).toMatchObject({ id: 'regression-updates' });
 
   await expect(page.getByTestId(`studio-nav-section-${toPathTestId([sectionIndex])}`)).toContainText('Regression Group');
 

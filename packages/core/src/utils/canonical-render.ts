@@ -36,15 +36,75 @@ function renderTextMarks(text: string, marks: TextMark[] | undefined): string {
   }, text);
 }
 
-function inlineToMarkdown(nodes: InlineNode[]): string {
-  return nodes
+const tableTags = { bold: 'strong', italic: 'em', underline: 'u', strike: 'del' } as const;
+
+function renderTableLeaf(text: string, marks: TextMark[] = [], adjacent = false) {
+  const flags = marks.filter((mark) => mark !== 'code');
+  // CommonMark delimiters can join adjacent runs or be literal next to
+  // punctuation/whitespace. Use exact, attribute-free pairs only there.
+  const wrap = (value: string) => adjacent || /^\s|\s$/.test(text)
+    ? flags.reduce((body, mark) => `<${tableTags[mark]}>${body}</${tableTags[mark]}>`, value)
+    : renderTextMarks(value, flags);
+  if (!marks.includes('code')) {
+    const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/\\(?!\\*\|)|[`*_~\[\]]/g, '\\$&').replace(/\r\n?|\n/g, '<br>');
+    // Table parsing strips unprotected edge whitespace before inline parsing.
+    return wrap(escaped.replace(/^[ \t]+|[ \t]+$/g, spaces =>
+      spaces.replace(/ /g, '&#32;').replace(/\t/g, '&#9;')));
+  }
+
+  // A GFM code span has no newline escape. Close it for each actual break,
+  // choosing a delimiter longer than any backtick run in that line.
+  const lines = text.replace(/\r\n?/g, '\n');
+  const body = lines.replace(/^\n+|\n+$/g, '');
+  const start = lines.indexOf(body);
+  const leading = '<code><br></code>'.repeat(start);
+  const trailing = '<code><br></code>'.repeat(lines.length - start - body.length);
+  const code = leading + body.split('\n').map((line) => {
+    if (!line) return '';
+    const longest = (line.match(/`+/g) ?? []).reduce((n, part) => Math.max(n, part.length), 0);
+    const delimiter = '`'.repeat(longest + 1);
+    const pad = /^`|`$/.test(line) || (/^ .* $/.test(line) && /[^ ]/.test(line)) ? ' ' : '';
+    return delimiter + pad + line.replace(/&(?=amp;|lt;|#10;)/g, '&amp;') + pad + delimiter;
+  }).join('<br>') + trailing;
+  return wrap(code);
+}
+
+function tableRuns(nodes: InlineNode[]) {
+  // Adjacent code spans share a delimiter. Plain text can also split a
+  // backslash run from its pipe. Escape each continuous run just once.
+  const bareCode = (marks?: TextMark[]) => marks?.length === 1 && marks[0] === 'code';
+  const runs: InlineNode[] = [];
+  for (const node of nodes) {
+    const previous = runs.at(-1);
+    if (node.type === 'text' && previous?.type === 'text' &&
+        ((!node.marks?.length && !previous.marks?.length) ||
+         (bareCode(node.marks) && bareCode(previous.marks)))) {
+      runs[runs.length - 1] = { ...previous, text: previous.text + node.text };
+    } else {
+      runs.push(node);
+    }
+  }
+  return runs;
+}
+
+function inlineToMarkdown(nodes: InlineNode[], tableCell = false): string {
+  const runs = tableCell ? tableRuns(nodes) : nodes;
+  return runs
     .map((node) => {
       if (node.type === 'text') {
-        return renderTextMarks(node.text, node.marks);
+        return tableCell ? renderTableLeaf(node.text, node.marks, runs.length > 1) : renderTextMarks(node.text, node.marks);
       }
 
-      const label = node.children.map((child) => renderTextMarks(child.text, child.marks)).join('');
-      return `[${label}](${node.href})`;
+      const label = inlineToMarkdown(node.children, tableCell);
+      if (!tableCell) return `[${label}](${node.href})`;
+      // Preserve whitespace, parentheses and entity-like text in table links.
+      const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\r\n?|\n/g, '&#10;');
+      const href = escape(node.href);
+      const destination = /[\s()]/.test(href) ? '<' + href + '>' : href;
+      const title = node.title ? ` "${escape(node.title)}"` : '';
+      return `[${label}](${destination}${title})`;
     })
     .join('');
 }
@@ -96,7 +156,12 @@ function renderTableMarkdown(block: Extract<DocBlock, { type: 'table' }>): strin
     return '| |\n| --- |\n| |';
   }
 
-  const rows = block.rows.map((row) => row.cells.map((cell) => inlineToMarkdown(cell.children)));
+  // GFM table cells must stay on one physical line, including marked text and link labels.
+  const rows = block.rows.map((row) => row.cells.map((cell) =>
+    inlineToMarkdown(cell.children, true).replace(/\\+|\|/g, (part, offset, value) =>
+      part === '|' ? '\\|' : value[offset + part.length] === '|' ? part + part : part,
+    ),
+  ));
   const header = rows[0] ?? [''];
   const separator = header.map(() => '---');
   const body = rows.slice(1);
@@ -155,7 +220,7 @@ function renderBlockMarkdown(block: DocBlock): string {
   }
 }
 
-function renderBlockPlainText(block: DocBlock): string {
+export function renderBlockPlainText(block: DocBlock): string {
   switch (block.type) {
     case 'paragraph':
     case 'heading':

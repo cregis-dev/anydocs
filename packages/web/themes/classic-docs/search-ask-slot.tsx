@@ -23,6 +23,8 @@ type ClassicDocsSearchAskSlotProps = {
   indexHref?: string;
   documentationName: string;
   endpointBaseUrl?: string;
+  inputClassName?: string;
+  resultsClassName?: string;
 };
 
 export function ClassicDocsSearchAskSlot({
@@ -32,13 +34,22 @@ export function ClassicDocsSearchAskSlot({
   indexHref,
   documentationName,
   endpointBaseUrl,
+  inputClassName = 'h-9 rounded-md border bg-fd-background px-3.5 text-[13px]',
+  resultsClassName = 'rounded-lg',
 }: ClassicDocsSearchAskSlotProps) {
   const [runtimeAsk, setRuntimeAsk] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [restoreFocus, setRestoreFocus] = useState(false);
   useEffect(() => {
     if (endpointBaseUrl) return;
     const controller = new AbortController();
     fetch('/reader-runtime.json', { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : null)
+      .then(async (response) => {
+        if (response.ok) return response.json();
+        // The optional file can be a large HTML 404 in CLI preview.
+        await response.body?.cancel();
+        return null;
+      })
       .then((config) => { if (config?.ask === true) setRuntimeAsk(true); })
       .catch(() => {});
     return () => controller.abort();
@@ -49,19 +60,26 @@ export function ClassicDocsSearchAskSlot({
     [lang, pathname, pages],
   );
 
-  if (!endpointBaseUrl && !runtimeAsk) {
+  // Never replace a live dialog when the runtime capability arrives late.
+  // Upgrade its trigger only after the user closes their search.
+  if (searchOpen || (!endpointBaseUrl && !runtimeAsk)) {
     return <SearchPanel
+      onOpenChange={(open) => {
+        setSearchOpen(open);
+        setRestoreFocus(!open && (runtimeAsk || Boolean(endpointBaseUrl)));
+      }}
       lang={lang}
       findHref={findHref}
       indexHref={indexHref}
       placeholder={getDocsUiCopy(lang).sidebar.searchPlaceholder}
-      inputClassName="h-9 rounded-md border bg-fd-background px-3.5 text-[13px]"
-      resultsClassName="rounded-lg"
+      inputClassName={inputClassName}
+      resultsClassName={resultsClassName}
     />;
   }
 
   return (
     <SearchAskPanel
+      restoreTriggerFocus={restoreFocus}
       lang={lang}
       findHref={findHref}
       indexHref={indexHref}
@@ -69,8 +87,8 @@ export function ClassicDocsSearchAskSlot({
       documentationName={documentationName}
       endpointBaseUrl={endpointBaseUrl || '/ask-api'}
       portalClassName={CLASSIC_DOCS_THEME_CLASS_NAME}
-      inputClassName="h-9 rounded-md border bg-fd-background px-3.5 text-[13px]"
-      resultsClassName="rounded-lg"
+      inputClassName={inputClassName}
+      resultsClassName={resultsClassName}
     />
   );
 }

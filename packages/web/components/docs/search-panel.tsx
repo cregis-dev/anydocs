@@ -7,35 +7,22 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { FileText, Hash, Search } from "lucide-react";
 
 import { getDocsUiCopy } from "@/components/docs/docs-ui-copy";
+import { SearchStart, useReaderSearchIndex, useSearchResultNavigation, useSearchShortcut } from "@/components/docs/search-start";
+import { useHydrated } from "@/components/docs/use-hydrated";
+import { rememberSearch } from "@/lib/docs/search-history";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  type LoadedReaderSearchIndex,
-  loadPreferredReaderSearchIndex,
   searchReaderIndex,
 } from "@/lib/docs/search";
 import type { DocsLang } from "@/lib/docs/types";
 import { cn } from "@/lib/utils";
-
-const subscribeToHydration = () => () => {};
-const getHydratedSnapshot = () => true;
-const getServerHydratedSnapshot = () => false;
-
-function useHydrated() {
-  return useSyncExternalStore(
-    subscribeToHydration,
-    getHydratedSnapshot,
-    getServerHydratedSnapshot,
-  );
-}
 
 function getHighlightTerms(query: string) {
   const normalized = query.trim().toLocaleLowerCase();
@@ -141,6 +128,7 @@ export function SearchPanel({
   triggerTextClassName,
   shortcutClassName,
   resultsClassName,
+  onOpenChange,
 }: {
   lang: DocsLang;
   findHref?: string;
@@ -152,16 +140,15 @@ export function SearchPanel({
   triggerTextClassName?: string;
   shortcutClassName?: string;
   resultsClassName?: string;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [idx, setIdx] = useState<LoadedReaderSearchIndex | null>(null);
+  const idx = useReaderSearchIndex(lang, findHref, indexHref, open, q, true);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const itemRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const searchIndexLoadStartedRef = useRef(false);
-  const router = useRouter();
   const copy = getDocsUiCopy(lang);
   const resolvedPlaceholder = placeholder ?? copy.sidebar.searchPlaceholder;
   const resolvedTriggerLabel =
@@ -175,51 +162,17 @@ export function SearchPanel({
   const openWithSeed = (seed = "") => {
     setQ(seed);
     setOpen(true);
+    onOpenChange?.(true);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
+    onOpenChange?.(nextOpen);
     if (!nextOpen) {
       setQ("");
       setActiveIndex(-1);
     }
   };
-
-  useEffect(() => {
-    // Already loaded — nothing to do.
-    if (idx) return;
-    // A load was already initiated (immediately or via idle) — skip.
-    if (searchIndexLoadStartedRef.current) return;
-
-    const startIndexLoad = () => {
-      if (searchIndexLoadStartedRef.current) return;
-      searchIndexLoadStartedRef.current = true;
-      loadPreferredReaderSearchIndex(lang, { findHref, indexHref })
-        .then((data) => setIdx(data))
-        .catch(() => setIdx(null));
-    };
-
-    // Dialog is open — load immediately so the user can search ASAP.
-    if (open) {
-      startIndexLoad();
-      return;
-    }
-
-    // Dialog is closed — prefetch during browser idle time so the index is
-    // warm by the time the user opens search, without blocking initial
-    // page hydration/render. requestIdleCallback defers execution until
-    // the main thread is free, so the ~4 MB index fetch + MiniSearch build
-    // no longer competes with first render.
-    if (typeof window.requestIdleCallback === "function") {
-      const idleId = window.requestIdleCallback(startIndexLoad, {
-        timeout: 10_000,
-      });
-      return () => window.cancelIdleCallback(idleId);
-    }
-
-    const timeoutId = window.setTimeout(startIndexLoad, 4_000);
-    return () => window.clearTimeout(timeoutId);
-  }, [open, findHref, indexHref, lang, idx]);
 
   useEffect(() => {
     if (!open) {
@@ -236,31 +189,15 @@ export function SearchPanel({
     };
   }, [open]);
 
-  useEffect(() => {
-    function onGlobalShortcut(event: KeyboardEvent) {
-      const target = event.target;
-      const isEditable =
-        target instanceof HTMLElement &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
+  const triggerRef = useSearchShortcut(openWithSeed);
 
-      if (isEditable) {
-        return;
-      }
+  const { openResult, onCloseAutoFocus } = useSearchResultNavigation(lang, q, () => handleOpenChange(false));
 
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        openWithSeed();
-      }
-    }
-
-    window.addEventListener("keydown", onGlobalShortcut);
-    return () => {
-      window.removeEventListener("keydown", onGlobalShortcut);
-    };
-  }, []);
+  function selectRecent(query: string) {
+    setQ(query);
+    setActiveIndex(-1);
+    inputRef.current?.focus();
+  }
 
   const results = useMemo(() => {
     const query = q.trim();
@@ -292,6 +229,7 @@ export function SearchPanel({
   }, [resolvedActiveIndex]);
 
   function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       openWithSeed();
@@ -312,19 +250,24 @@ export function SearchPanel({
   }
 
   function handleSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (!results.length) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+      return;
+    }
+    if (!results.length) {
+      if (event.key === "Enter" && idx) rememberSearch(lang, q);
+      return;
+    }
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((current) => (current + 1) % results.length);
+      setActiveIndex((resolvedActiveIndex + 1) % results.length);
       return;
     }
 
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((current) =>
-        current <= 0 ? results.length - 1 : current - 1,
-      );
+      setActiveIndex((resolvedActiveIndex + results.length - 1) % results.length);
       return;
     }
 
@@ -332,14 +275,17 @@ export function SearchPanel({
       const result = results[resolvedActiveIndex] ?? results[0];
       if (!result) return;
       event.preventDefault();
-      handleOpenChange(false);
-      router.push(result.href ?? `/${lang}/${result.slug}`);
+      openResult(result.href ?? `/${lang}/${result.slug}`);
     }
   }
 
   const trigger = (
     <button
       type="button"
+      ref={triggerRef}
+      data-docs-search-trigger
+      disabled={!hydrated}
+      aria-keyshortcuts="Control+K Meta+K"
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label={resolvedPlaceholder}
@@ -381,7 +327,9 @@ export function SearchPanel({
 
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(15,23,42,0.40)] backdrop-blur-[6px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-          <DialogPrimitive.Content className="fixed left-1/2 top-[12vh] z-50 w-[min(92vw,52rem)] -translate-x-1/2 rounded-[28px] border border-[rgba(15,23,42,0.08)] bg-[color:var(--docs-search-results-background,var(--fd-card))] shadow-[0_32px_80px_rgba(15,23,42,0.22)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+          <DialogPrimitive.Content
+            onCloseAutoFocus={onCloseAutoFocus}
+            className="fixed left-1/2 top-[12vh] z-50 w-[min(92vw,52rem)] -translate-x-1/2 rounded-[28px] border border-[rgba(15,23,42,0.08)] bg-[color:var(--docs-search-results-background,var(--fd-card))] shadow-[0_32px_80px_rgba(15,23,42,0.22)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
             <DialogTitle className="sr-only">
               {copy.search.dialogTitle}
             </DialogTitle>
@@ -395,9 +343,12 @@ export function SearchPanel({
                 <Input
                   ref={inputRef}
                   value={q}
-                  onChange={(event) => setQ(event.target.value)}
+                  onChange={(event) => {
+                    setActiveIndex(-1);
+                    setQ(event.target.value);
+                  }}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder={resolvedPlaceholder}
+                  placeholder={placeholder && placeholder !== copy.sidebar.searchPlaceholder ? placeholder : copy.search.startTyping}
                   aria-label={resolvedPlaceholder}
                   className="h-auto border-0 bg-transparent px-0 py-0 text-[20px] font-medium tracking-[-0.02em] text-[color:var(--docs-body-copy,var(--fd-foreground))] shadow-none placeholder:text-[color:var(--docs-search-placeholder,var(--fd-muted-foreground))] focus-visible:ring-0"
                 />
@@ -412,49 +363,15 @@ export function SearchPanel({
                 </DialogPrimitive.Close>
               </div>
 
+              <div role="status" className="sr-only">
+                {resolvedActiveIndex >= 0 && [
+                  results[resolvedActiveIndex].title,
+                  results[resolvedActiveIndex].sectionTitle,
+                ].filter(Boolean).join(" · ")}
+              </div>
               <div className="max-h-[min(68vh,40rem)] overflow-y-auto p-3 sm:p-4">
                 {!q.trim() ? (
-                  <div className="space-y-4 rounded-[24px] border border-[rgba(15,23,42,0.06)] bg-white/80 px-5 py-5">
-                    <div>
-                      <div className="text-[15px] font-semibold text-fd-foreground">
-                        {copy.search.startTyping}
-                      </div>
-                      <div className="mt-1 text-sm leading-6 text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                        {copy.sidebar.searchHint}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 text-xs text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                      <span className="inline-flex items-center gap-2 rounded-full bg-[color:var(--docs-search-background,var(--fd-muted))] px-3 py-1.5">
-                        <kbd className="rounded-md border border-[rgba(15,23,42,0.08)] bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-fd-foreground">
-                          ↑↓
-                        </kbd>
-                        <span>{copy.search.navigate}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-2 rounded-full bg-[color:var(--docs-search-background,var(--fd-muted))] px-3 py-1.5">
-                        <kbd className="rounded-md border border-[rgba(15,23,42,0.08)] bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-fd-foreground">
-                          Enter
-                        </kbd>
-                        <span>{copy.search.select}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-2 rounded-full bg-[color:var(--docs-search-background,var(--fd-muted))] px-3 py-1.5">
-                        <kbd className="rounded-md border border-[rgba(15,23,42,0.08)] bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-fd-foreground">
-                          Esc
-                        </kbd>
-                        <span>{copy.search.close}</span>
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-2 text-xs text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                      <span className="rounded-full border border-[rgba(15,23,42,0.08)] bg-white px-3 py-1.5">
-                        {copy.search.pagesLabel}
-                      </span>
-                      <span className="rounded-full border border-[rgba(15,23,42,0.08)] bg-white px-3 py-1.5">
-                        {copy.search.sectionsLabel}
-                      </span>
-                      <span className="rounded-full border border-[rgba(15,23,42,0.08)] bg-white px-3 py-1.5">
-                        {copy.search.contentLabel}
-                      </span>
-                    </div>
-                  </div>
+                  <SearchStart lang={lang} onSelect={selectRecent} />
                 ) : !idx ? (
                   <div className="space-y-3 rounded-[24px] border border-[rgba(15,23,42,0.06)] bg-white/80 px-5 py-5">
                     <div className="text-sm text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
@@ -511,7 +428,7 @@ export function SearchPanel({
                             ref={(node) => {
                               itemRefs.current[index] = node;
                             }}
-                            aria-selected={isActive}
+                            aria-current={isActive ? "true" : undefined}
                             className={cn(
                               "group relative flex items-start gap-3 rounded-[20px] px-3 py-3 transition",
                               isActive
@@ -520,7 +437,7 @@ export function SearchPanel({
                               isSectionResult &&
                                 "ml-3 pl-5 before:absolute before:bottom-3 before:left-0 before:top-3 before:w-px before:bg-[rgba(15,23,42,0.10)]",
                             )}
-                            onClick={() => handleOpenChange(false)}
+                            onClick={(event) => openResult(href, event)}
                             onMouseEnter={() => setActiveIndex(index)}
                           >
                             <span

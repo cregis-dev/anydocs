@@ -1,3 +1,5 @@
+import { isValidApprovalTimestamp } from '../schemas/docs-schema.ts';
+import { isDocumentDestination } from '../utils/reader-links.ts';
 import type { DocsLang, NavigationDoc, NavItem, PageDoc } from '../types/docs.ts';
 
 export type PublishedLanguageContent<TContent = unknown> = {
@@ -26,7 +28,7 @@ export function isPageApprovedForPublication<TContent>(page: PageDoc<TContent>):
     return true;
   }
 
-  return typeof page.review.approvedAt === 'string' && page.review.approvedAt.trim().length > 0;
+  return isValidApprovalTimestamp(page.review.approvedAt);
 }
 
 export function filterPublishedPages<TContent>(pages: PageDoc<TContent>[]): PageDoc<TContent>[] {
@@ -50,7 +52,7 @@ export function filterNavigationToPublished(
     }
 
     if (item.type === 'link') {
-      filtered.push(item);
+      if (isDocumentDestination(item.href)) filtered.push(item);
       continue;
     }
 

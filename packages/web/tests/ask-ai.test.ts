@@ -402,3 +402,23 @@ test('Ask AI never falls back to the non-stream JSON endpoint', () => {
     false,
   );
 });
+
+test('Ask sources preserve ordinary links and keep unsupported destinations as plain labels', async () => {
+  const urls = ['/en/guide#one', '../page', '#section', 'https://example.org/help', 'mailto:help@example.org'];
+  const citations = [...urls, 'javascript:void(0)', '//example.org', 'data:text/plain,test', 'java\tscript:noop'].map((url, i) => ({
+    citation_id: 'cit_' + i, title: 'Source ' + i, url,
+  }));
+  const answer = { type: 'answer' as const, answer_md: 'Result', citations };
+  const json = JSON.stringify(answer);
+  const stream = new Response('event: result\ndata: ' + json + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  for (const result of [parseAskResponseText(json), await readAskStreamResponse(stream)]) {
+    assert.equal(result.type, 'answer');
+    assert.deepEqual(result.citations?.map(entry => entry.url), [...urls, null, null, null, null]);
+    assert.equal(result.citations?.[5].title, 'Source 5');
+  }
+  const formatted = formatAskResponseMessage(answer, 'en');
+  assert.match(formatted, /\[Source 0\]\(\/en\/guide#one\)/);
+  assert.match(formatted, /\[cit_5\] Source 5/);
+  assert.doesNotMatch(formatted, /javascript:|data:text|\(\/\/example|script:noop/);
+  assert.equal(groupAskCitationsBySource(citations)[5].url, null);
+});

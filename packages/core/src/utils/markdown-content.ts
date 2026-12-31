@@ -1,3 +1,6 @@
+import { normalizeTableMarkup } from './reader-table.ts';
+import { parseReaderMarkdown } from './reader-markdown.ts';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -129,7 +132,74 @@ function toYooptaCodeBlock(
   };
 }
 
-function toYooptaTableBlock(blockId: string, elementId: string, rows: string[][], order: number) {
+type MarkdownTable = Extract<ReturnType<typeof parseReaderMarkdown>['children'][number], { type: 'table' }>;
+type CellToken = MarkdownTable['children'][number]['children'][number]['children'][number];
+type CellMarks = Partial<Record<'bold' | 'italic' | 'underline' | 'strike' | 'code', true>>;
+
+function tableInlines(source: string, tokens: CellToken[], marks: CellMarks = {}): Array<Record<string, unknown>> {
+  const result: Array<Record<string, unknown>> = [];
+  function push(value: string, flags: CellMarks) {
+    const previous = result.at(-1);
+    if (previous && typeof previous.text === 'string' &&
+        Object.keys(previous).length === Object.keys(flags).length + 1 &&
+        Object.keys(flags).every((mark) => previous[mark] === true)) {
+      previous.text += value;
+    } else {
+      result.push({ text: value, ...flags });
+    }
+  }
+
+  tokens = normalizeTableMarkup(tokens) as CellToken[];
+  const isBreak = (token?: CellToken) => token?.type === 'html' && /^<br\s*\/?>$/i.test(token.value);
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.type === 'emphasis' && token.data && 'hName' in token.data && token.data.hName === 'u') {
+      result.push(...tableInlines(source, token.children, { ...marks, underline: true }));
+    } else if (token.type === 'strong' || token.type === 'emphasis' || token.type === 'delete') {
+      const flag = { strong: 'bold', emphasis: 'italic', delete: 'strike' }[token.type];
+      result.push(...tableInlines(source, token.children, { ...marks, [flag]: true }));
+    } else if (token.type === 'text') {
+      push(token.value, token.data && 'codeBreak' in token.data ? { ...marks, code: true } : marks);
+    } else if (token.type === 'inlineCode') {
+      push(token.value, { ...marks, code: true });
+    } else if (isBreak(token)) {
+      let next = index + 1;
+      while (isBreak(tokens[next])) next++;
+      const code = tokens[index - 1]?.type === 'inlineCode' && tokens[next]?.type === 'inlineCode';
+      push('\n'.repeat(next - index), code ? { ...marks, code: true } : marks);
+      index = next - 1;
+    } else {
+      const raw = source.slice(token.position?.start.offset, token.position?.end.offset);
+      if (token.type === 'link' && token.url && raw.startsWith('[')) {
+        result.push({
+          type: 'link',
+          props: { href: token.url, ...(token.title ? { title: token.title } : {}) },
+          children: tableInlines(source, token.children, marks),
+        });
+      } else {
+        push(raw, marks);
+      }
+    }
+  }
+  return result.length ? result : [{ text: '' }];
+}
+
+function parseTableRows(lines: string[]) {
+  // Parse the whole table once, including escaped pipes and inline code.
+  // Legacy imports permit a separator with the wrong number of columns.
+  const separator = '|' + ' --- |'.repeat(splitMarkdownTableRow(lines[0]).length);
+  const source = [lines[0], separator, ...lines.slice(1)].join('\n');
+  const table = parseReaderMarkdown(source).children[0];
+  if (table?.type !== 'table' || table.children.length !== lines.length) {
+    return lines.map((line) => splitMarkdownTableRow(line).map((value) => [{ text: value }]));
+  }
+  return table.children.map((row) => row.children.map((cell) => tableInlines(source, cell.children)));
+}
+
+function toYooptaTableBlock(blockId: string, elementId: string, lines: string[], order: number) {
+  const rows = parseTableRows(lines);
+  // Plate requires rectangular tables. Do not drop content from long rows.
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
   return {
     [blockId]: {
       id: blockId,
@@ -141,10 +211,10 @@ function toYooptaTableBlock(blockId: string, elementId: string, rows: string[][]
           children: rows.map((row, rowIndex) => ({
             id: `${elementId}-row-${rowIndex + 1}`,
             type: 'table-row',
-            children: row.map((cell, cellIndex) => ({
+            children: Array.from({ length: width }, (_, cellIndex) => ({
               id: `${elementId}-cell-${rowIndex + 1}-${cellIndex + 1}`,
               type: 'table-data-cell',
-              children: parseInlineMarkdown(cell),
+              children: row[cellIndex] ?? [{ text: '' }],
               props: { nodeType: 'block' },
             })),
             props: { nodeType: 'block' },
@@ -228,12 +298,25 @@ function normalizeMarkdownParagraphText(lines: string[]): string {
 }
 
 function splitMarkdownTableRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim());
+  const cells: string[] = [];
+  let value = '';
+  for (const char of line.trim().slice(1, -1)) {
+    if (char !== '|') {
+      value += char;
+      continue;
+    }
+    let escapes = 0;
+    while (value[value.length - 1 - escapes] === '\\') escapes++;
+    if (escapes > 0) value = value.slice(0, -Math.ceil(escapes / 2));
+    if (escapes % 2) {
+      value += '|';
+      continue;
+    }
+    cells.push(value.trim());
+    value = '';
+  }
+  cells.push(value.trim());
+  return cells;
 }
 
 function isMarkdownTableRow(line: string): boolean {
@@ -527,7 +610,7 @@ export function createMarkdownYooptaContent(markdown: string): Record<string, un
     if (isMarkdownTableRow(line) && lineIndex + 1 < lines.length && isMarkdownTableSeparator(lines[lineIndex + 1] ?? '')) {
       flushParagraph();
 
-      const rows: string[][] = [splitMarkdownTableRow(line)];
+      const rows = [line.trim()];
       lineIndex += 2;
 
       while (lineIndex < lines.length) {
@@ -541,7 +624,7 @@ export function createMarkdownYooptaContent(markdown: string): Record<string, un
           break;
         }
 
-        rows.push(splitMarkdownTableRow(tableLine));
+        rows.push(tableLine.trim());
         lineIndex += 1;
       }
 

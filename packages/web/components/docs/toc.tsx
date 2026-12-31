@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import type { TocItem } from '@/lib/docs/markdown';
 import { getDocsUiCopy, inferDocsLangFromPathname } from '@/components/docs/docs-ui-copy';
 import { resolveActiveTocId } from '@/components/docs/toc-active';
+import { currentHeadingId, HEADING_SELECTED, selectHeading } from './heading-navigation';
 import { cn } from '@/lib/utils';
 
 export function DocsToc({
@@ -39,6 +40,7 @@ export function DocsToc({
   const copy = getDocsUiCopy(inferDocsLangFromPathname(pathname));
   const [activeId, setActiveId] = useState<string | null>(toc[0]?.id ?? null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const requestedId = useRef<string | null>(null);
 
   const handleTocLinkClick = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
     if (
@@ -58,30 +60,16 @@ export function DocsToc({
     }
 
     event.preventDefault();
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    const nextUrl = `${window.location.pathname}${window.location.search}#${id}`;
-    const currentHash = (() => {
-      try {
-        return decodeURIComponent(window.location.hash.slice(1));
-      } catch {
-        return window.location.hash.slice(1);
-      }
-    })();
-
-    if (currentHash === id) {
-      window.history.replaceState(null, '', nextUrl);
-    } else {
-      window.history.pushState(null, '', nextUrl);
-    }
-
-    setActiveId(id);
+    selectHeading(target);
   };
 
   useEffect(() => {
     if (!toc.length) return;
 
+    let frame = 0;
     const updateActive = () => {
+      frame = 0;
+      if (requestedId.current) return;
       const candidates = toc
         .map((item) => {
           const element = document.getElementById(item.id);
@@ -104,13 +92,44 @@ export function DocsToc({
       setActiveId(next);
     };
 
-    updateActive();
-    window.addEventListener('scroll', updateActive, { passive: true });
+    const onScroll = () => {
+      if (!frame && !requestedId.current) frame = window.requestAnimationFrame(updateActive);
+    };
+    const onHashChange = () => {
+      const id = currentHeadingId();
+      requestedId.current = toc.some((item) => item.id === id) && document.getElementById(id) ? id : null;
+      if (requestedId.current) setActiveId(requestedId.current);
+      else onScroll();
+    };
+    const resumeTracking = () => {
+      requestedId.current = null;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+        resumeTracking();
+      }
+    };
+
+    onHashChange();
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener(HEADING_SELECTED, onHashChange);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', resumeTracking, { passive: true });
+    window.addEventListener('touchmove', resumeTracking, { passive: true });
+    window.addEventListener('pointerdown', resumeTracking);
+    window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      window.removeEventListener('scroll', updateActive);
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener(HEADING_SELECTED, onHashChange);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', resumeTracking);
+      window.removeEventListener('touchmove', resumeTracking);
+      window.removeEventListener('pointerdown', resumeTracking);
+      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [toc]);
+  }, [toc, pathname]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -127,11 +146,11 @@ export function DocsToc({
     const activeRect = activeLink.getBoundingClientRect();
     const padding = 12;
 
-    if (
-      activeRect.top < contentRect.top + padding ||
-      activeRect.bottom > contentRect.bottom - padding
-    ) {
-      activeLink.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Scroll only this list. scrollIntoView would also move the reader viewport.
+    if (activeRect.top < contentRect.top + padding) {
+      content.scrollTop += activeRect.top - contentRect.top - padding;
+    } else if (activeRect.bottom > contentRect.bottom - padding) {
+      content.scrollTop += activeRect.bottom - contentRect.bottom + padding;
     }
   }, [activeId]);
 

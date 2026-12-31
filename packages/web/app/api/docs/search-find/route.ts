@@ -3,7 +3,8 @@ import path from 'node:path';
 
 import { NextRequest, NextResponse } from 'next/server';
 
-import { resolveRequestDocsSource } from '@/lib/docs/data';
+import { getCliDocsRuntimeMode, resolveRequestDocsSource } from '@/lib/docs/data';
+import { previewSearch } from '@/lib/docs/preview-search';
 import { getProjectBuildRoot } from '@/lib/docs/fs';
 import { isDocsLang, SUPPORTED_DOCS_LANGUAGES } from '@/lib/docs/types';
 
@@ -16,11 +17,12 @@ export async function GET(request: NextRequest) {
       {
         error: `Invalid lang. Expected one of: ${SUPPORTED_DOCS_LANGUAGES.join(', ')}.`,
       },
-      { status: 400 },
+      { status: 400, headers: { 'Cache-Control': 'private, no-store' } },
     );
   }
 
   const source = await resolveRequestDocsSource();
+  if (getCliDocsRuntimeMode() === 'preview') return previewSearch(source, lang, 'v2');
   const buildRoot = await getProjectBuildRoot(source.projectId, source.customPath);
   const searchFindPath = path.join(buildRoot, `search-find.${lang}.json`);
 
@@ -29,12 +31,8 @@ export async function GET(request: NextRequest) {
     return new NextResponse(content, {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        // Allow browser/proxy caching so the client-side `cache: 'force-cache'`
-        // fetch actually hits the HTTP cache on subsequent page loads. The
-        // artifact is regenerated only when the project is rebuilt, so a
-        // short max-age with revalidation is safe and avoids re-downloading
-        // the multi-megabyte index on every navigation.
-        'Cache-Control': 'public, max-age=300, must-revalidate',
+        // A cookie can select another project at this same URL.
+        'Cache-Control': 'private, no-store',
       },
     });
   } catch (error) {
@@ -43,7 +41,7 @@ export async function GET(request: NextRequest) {
         {
           error: `search-find.${lang}.json not found for current preview source.`,
         },
-        { status: 404, headers: { 'Cache-Control': 'public, max-age=60' } },
+        { status: 404, headers: { 'Cache-Control': 'private, no-store' } },
       );
     }
 

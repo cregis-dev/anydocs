@@ -4,6 +4,9 @@
   --atlas-panel: #ffffff;
   --atlas-panel-subtle: #f7f9fc;
   --atlas-header: rgba(255, 255, 255, 0.88);
+  --atlas-toolbar-height: 64px;
+  --atlas-domains-height: 50px;
+  --atlas-header-height: calc(var(--atlas-toolbar-height) + 1px);
   --atlas-border: #e8edf3;
   --atlas-muted: #f8fafc;
   --atlas-muted-foreground: #697586;
@@ -103,6 +106,17 @@
 .theme-atlas-docs {
   background:
     linear-gradient(180deg, #ffffff 0, #ffffff 112px, var(--atlas-body-background) 112px, var(--atlas-body-background) 100%);
+}
+
+/* The second row and its border only appear at the lg breakpoint. */
+@media (min-width: 64rem) {
+  .theme-atlas-docs[data-domain-nav] {
+    --atlas-header-height: calc(var(--atlas-toolbar-height) + var(--atlas-domains-height) + 2px);
+  }
+}
+
+.theme-atlas-docs main :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: max(6rem, calc(var(--atlas-header-height) + 1rem));
 }
 
 .theme-atlas-docs [data-docs-divider] {

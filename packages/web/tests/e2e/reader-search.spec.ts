@@ -68,14 +68,14 @@ function getSearchScenario(
     ? {
         query: "project shape",
         expectedTitle: /Starter Docs Example/i,
-        expectedMeta: "Getting Started",
-        expectedSnippet: "project skeleton",
+        expectedMeta: "Getting Started · When To Use It",
+        expectedSnippet: "understand the Anydocs project shape",
       }
     : {
         query: "双语页面",
         expectedTitle: /Starter Docs 示例/i,
-        expectedMeta: "开始使用",
-        expectedSnippet: "项目骨架",
+        expectedMeta: "开始使用 · 这个样例包含什么",
+        expectedSnippet: "双语页面",
       };
 }
 
@@ -121,6 +121,8 @@ test.describe("Reader search", () => {
     await expect(result).toBeVisible();
     await expect(result).toContainText(scenario.expectedMeta);
     await expect(result).toContainText(scenario.expectedSnippet);
+    // MiniSearch links to the matched section, not the page description.
+    await expect(result).toHaveAttribute("href", /#.+$/);
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -167,5 +169,7 @@ test.describe("Reader search", () => {
     await expect(result).toBeVisible();
     await expect(result).toContainText(scenario.expectedMeta);
     await expect(result).toContainText(scenario.expectedSnippet);
+    // MiniSearch links to the matched section, not the page description.
+    await expect(result).toHaveAttribute("href", /#.+$/);
   });
 });

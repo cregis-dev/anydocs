@@ -155,8 +155,13 @@ async function handleStudioRoute(
     }
     case '/studio/navigation/put': {
       const lang = (typeof body.lang === 'string' ? body.lang : 'en') as DocsLang;
-      const navigation = isJsonObject(body.navigation) ? (body.navigation as NavigationDoc) : { version: 1, items: [] };
-      const saved = await putNavigation(lang, navigation, scope, context.defaultProjectRoot);
+      if (!isJsonObject(body.navigation)) {
+        throw new ValidationError('Navigation is required.', {
+          entity: 'navigation-doc', rule: 'navigation-doc-must-be-object',
+          remediation: 'Send a navigation document with version and items.',
+        });
+      }
+      const saved = await putNavigation(lang, body.navigation as NavigationDoc, scope, context.defaultProjectRoot);
       sendJson(response, 200, success(saved satisfies NavigationDoc));
       return;
     }
