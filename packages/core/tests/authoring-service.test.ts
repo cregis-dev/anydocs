@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -24,6 +24,9 @@ import {
   updatePage,
 } from '../src/services/authoring-service.ts';
 import { loadProjectContract } from '../src/fs/content-repository.ts';
+import { resolvePublishedBody } from '../src/publishing/page-body.ts';
+import { updatePageFromMarkdown } from '../src/services/markdown-authoring-service.ts';
+import { clonePageToLanguage } from '../src/services/multilingual-service.ts';
 import { initializeProject } from '../src/services/init-service.ts';
 
 async function createTempProjectRoot(): Promise<string> {
@@ -62,6 +65,65 @@ function createDocContent(text: string = 'Body copy') {
     ],
   };
 }
+
+test('metadata, status and batch writes never reinterpret stored bodies as fresh legacy input', async (t) => {
+  const projectRoot = await createTempProjectRoot();
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  await initializeProject({ repoRoot: projectRoot, languages: ['en', 'zh-Hant'], defaultLanguage: 'en' });
+  const input = { projectRoot, lang: 'en' };
+  const samples = [
+    { id: 'stale', content: {}, render: { markdown: 'STALE_BODY', plainText: 'STALE_BODY' } },
+    { id: 'legacy', content: createYooptaContent('Original'), render: { plainText: 'STALE_BODY' } },
+    { id: 'plain', content: null, render: { plainText: 'Just [plain] text' } },
+    { id: 'md', content: null, render: { markdown: '## Real Markdown', plainText: 'real text' } },
+    { id: 'cleared', content: { version: 1, blocks: [] }, render: { markdown: 'STALE_BODY' } },
+    { id: 'image', content: { version: 1, blocks: [{ type: 'image', src: '' }] }, render: { markdown: 'STALE_BODY' } },
+  ];
+  for (const sample of samples) {
+    const pageId = sample.id;
+    const file = path.join(projectRoot, 'pages/en', pageId + '.json');
+    await writeFile(file, JSON.stringify({ ...sample, lang: 'en', title: pageId, slug: pageId, status: 'draft' }));
+    const check = async () => {
+      const disk = JSON.parse(await readFile(file, 'utf8'));
+      assert.deepEqual(disk.content, sample.content, pageId);
+      assert.deepEqual(disk.render, sample.render, pageId);
+      if (pageId === 'stale') assert.equal(resolvePublishedBody(disk).kind, 'unavailable');
+    };
+    await updatePage({ ...input, pageId, patch: { title: 'Renamed' } });
+    await check();
+    if (pageId !== 'cleared') {
+      await updatePage({ ...input, pageId, patch: { title: 'Metadata only' }, regenerateRender: true });
+      await check();
+      await updatePagesBatch({ ...input, updates: [{ pageId, patch: { tags: ['Meta'] }, regenerateRender: true }] });
+      await check();
+    }
+    await setPageStatus({ ...input, pageId, status: 'in_review' });
+    await check();
+    await updatePagesBatch({ ...input, updates: [{ pageId, patch: { tags: ['Tag'] } }] });
+    await check();
+    await setPageStatusesBatch({ ...input, updates: [{ pageId, status: 'published' }] });
+    await check();
+  }
+  await assert.rejects(() => clonePageToLanguage({
+    projectRoot, sourceLang: 'en', sourcePageId: 'stale', targetLang: 'zh-Hant', includeContent: true,
+  }), /unavailable/i);
+  const append = (pageId: string) => updatePageFromMarkdown({
+    ...input, pageId, operation: 'append', markdown: 'Appended',
+  });
+  await assert.rejects(append('stale'), /unavailable/);
+  await assert.rejects(append('image'), /unavailable/);
+  for (const [id, expected] of [['md', 'Real Markdown'], ['plain', 'Just [plain] text'], ['legacy', 'Original'], ['cleared', '']]) {
+    await append(id);
+    const doc = JSON.parse(await readFile(path.join(projectRoot, 'pages/en', id + '.json'), 'utf8'));
+    assert.ok(doc.render.plainText.includes(expected));
+    assert.match(doc.render.plainText, /Appended/);
+    assert.doesNotMatch(JSON.stringify(doc), /STALE_BODY/);
+  }
+  const fresh = await updatePage({ ...input, pageId: 'stale', patch: { content: {}, render: { markdown: 'Fresh input' } } });
+  assert.match(JSON.stringify(fresh.page.content), /Fresh input/);
+  const clear = await updatePage({ ...input, pageId: 'stale', patch: { content: {} } });
+  assert.doesNotMatch(JSON.stringify(clear.page.content), /Fresh input/);
+});
 
 test('createPage writes a canonical page file and returns the created page metadata', async () => {
   const projectRoot = await createTempProjectRoot();
@@ -979,4 +1041,51 @@ test('setPageStatusesBatch updates multiple page statuses in one validated batch
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
+});
+
+test('batch creation preflights unreadable targets without losing unrelated authoring', async (t) => {
+  const projectRoot = await createTempProjectRoot();
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  await initializeProject({ repoRoot: projectRoot, languages: ['en'], defaultLanguage: 'en' });
+  const file = path.join(projectRoot, 'pages/en/broken.json');
+  await writeFile(file, '{');
+  const pages = ['first', 'broken'].map(id => ({ id, title: id, slug: id, content: createDocContent() }));
+  await assert.rejects(createPagesBatch({ projectRoot, lang: 'en', pages }), /broken/);
+  assert.equal(await loadPage(createNodeDocsRepository(projectRoot), 'en', 'first'), null);
+  assert.equal(await readFile(file, 'utf8'), '{');
+  assert.equal((await createPagesBatch({ projectRoot, lang: 'en', pages: pages.slice(0, 1) })).count, 1);
+});
+
+test('single and batch authoring cannot reuse approval for revised content or partially commit a rejected batch', async (t) => {
+  const projectRoot = await createTempProjectRoot();
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  await initializeProject({ repoRoot: projectRoot, languages: ['en'], defaultLanguage: 'en' });
+  const scope = { projectRoot, lang: 'en' as const };
+  const target = { ...scope, pageId: 'guide' };
+  const review = { required: true, sourceType: 'legacy-import' as const, sourceId: 'v1', approvedAt: '2026-12-01' };
+  const content = createDocContent('Original');
+  await createPage({ ...scope, page: { id: 'guide', slug: 'guide', title: 'Guide', content, status: 'published', review } });
+  const file = (id: string) => readFile(path.join(projectRoot, 'pages', 'en', id + '.json'), 'utf8');
+  // A tag or a refreshed, derived render is not a new document.
+  const tagged = await updatePage({ ...target, patch: { tags: ['new'] }, regenerateRender: true });
+  assert.deepEqual(tagged.page.review, review);
+  const original = await file('guide');
+  const welcome = await file('welcome');
+  const patch = { content: createDocContent('Unreviewed') };
+  await assert.rejects(updatePage({ ...target, patch }), /explicitly approved/);
+  await assert.rejects(updatePagesBatch({ ...scope, updates: [
+    { pageId: 'welcome', patch: { title: 'Never committed' } },
+    { pageId: 'guide', patch: { title: 'Changed' } },
+  ] }), /explicitly approved/);
+  assert.equal(await file('guide'), original);
+  assert.equal(await file('welcome'), welcome);
+  await setPageStatus({ ...target, status: 'in_review' });
+  const changed = await updatePage({ ...target, patch });
+  assert.equal(changed.page.review?.required, true);
+  assert.equal(changed.page.review?.approvedAt, undefined);
+  await assert.rejects(setPageStatus({ ...target, status: 'published' }), /explicitly approved/);
+  const fresh = { ...review, approvedAt: '2026-12-02T01:30:00+08:00' };
+  await updatePage({ ...target, patch: { title: 'Current version', review: fresh } });
+  const published = await setPageStatus({ ...target, status: 'published' });
+  assert.deepEqual(published.page.review, fresh);
 });

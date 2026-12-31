@@ -3,7 +3,7 @@ import type { NavigationDoc, NavItem, PageDoc } from '@anydocs/core';
 import { ArrowRight, BookOpen, Search } from 'lucide-react';
 
 import { getDocsUiCopy } from '@/components/docs/docs-ui-copy';
-import { SearchPanel } from '@/components/docs/search-panel';
+import { ClassicDocsSearchAskSlot } from '@/themes/classic-docs/search-ask-slot';
 import type { DocsLang } from '@/lib/docs/types';
 
 type ClassicDocsLandingProps = {
@@ -139,7 +139,7 @@ export function ClassicDocsLanding({
 
   return (
     <div className="mx-auto w-full max-w-[1420px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className={recommendedLinks.length ? 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]' : 'grid gap-6'}>
         <section className="border border-fd-border bg-fd-card sm:px-1">
           <div className="px-6 py-7 sm:px-8 sm:py-8 lg:px-10">
             <div className="max-w-3xl space-y-4">
@@ -165,11 +165,13 @@ export function ClassicDocsLanding({
                 <span>{copy.landing.searchLabel}</span>
               </div>
               <div className="max-w-2xl">
-                <SearchPanel
+                <ClassicDocsSearchAskSlot
                   lang={lang}
                   findHref={searchFindHref}
                   indexHref={searchIndexHref}
-                  placeholder={copy.sidebar.searchPlaceholder}
+                  pages={[]}
+                  documentationName={siteTitle}
+                  endpointBaseUrl={process.env.NEXT_PUBLIC_ANYDOCS_ASK_URL?.trim()}
                   inputClassName="h-11 rounded-lg border border-fd-border bg-fd-background px-4 text-[15px]"
                   resultsClassName="rounded-xl"
                 />
@@ -224,8 +226,9 @@ export function ClassicDocsLanding({
           </div>
         </section>
 
-        <aside className="space-y-5">
-          <div className="border border-fd-border bg-fd-card px-5 py-5">
+        <aside className={recommendedLinks.length ? 'space-y-5' : 'lg:hidden'}>
+          {/* The persistent desktop sidebar already shows all categories. */}
+          <div className="border border-fd-border bg-fd-card px-5 py-5 lg:hidden">
             <div className="flex items-center gap-2 text-sm font-semibold text-fd-foreground">
               <BookOpen className="h-4 w-4 text-fd-muted-foreground" />
               <span>{copy.landing.categoriesTitle}</span>

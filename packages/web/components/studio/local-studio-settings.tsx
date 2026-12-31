@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatLanguageLabel } from '@/components/studio/language-label';
+import { isTopNavDestination } from '@anydocs/core/reader';
 import { docsThemes } from '@/lib/themes/registry';
 import {
   Select,
@@ -587,10 +588,14 @@ function ProjectSettingsContent({
   project,
   navGroupOptions,
   onProjectChange,
+  projectSaveError,
+  onUndoTopNavigation,
 }: {
   project: ProjectSettingsValue | null;
   navGroupOptions: Array<{ id: string; title: string }>;
   onProjectChange: (patch: ProjectSettingsPatch) => void;
+  projectSaveError?: string | null;
+  onUndoTopNavigation?: () => void;
 }) {
   const [activeSection, setActiveSection] = useState<'general' | 'reader' | 'branding' | 'api' | 'build'>('general');
 
@@ -600,6 +605,21 @@ function ProjectSettingsContent({
 
   const selectedTheme = docsThemes.find((theme) => theme.id === project.themeId) ?? null;
   const topNavSupported = selectedTheme?.capabilities.navigation.topNav ?? false;
+  const saveAlert = projectSaveError ? (
+    <div role="alert" className="space-y-2 rounded-lg border border-red-500/30 p-3 text-sm wrap-anywhere">
+      <p>{projectSaveError}</p>
+      {onUndoTopNavigation && /top navigation|site-navigation-top-nav-/i.test(projectSaveError) ? (
+        <>
+          {/missing group/i.test(projectSaveError) && (
+            <p>Undo these changes, add the same group ID in the missing language, then add it here again.</p>
+          )}
+          <Button size="sm" type="button" variant="secondary" onClick={onUndoTopNavigation}>
+            Undo top navigation changes
+          </Button>
+        </>
+      ) : null}
+    </div>
+  ) : null;
   const themePreviewData: ReaderThemePreviewData | null = selectedTheme
     ? {
         id: selectedTheme.id,
@@ -651,6 +671,7 @@ function ProjectSettingsContent({
         ))}
       </div>
 
+      {activeSection !== 'reader' || !topNavSupported ? saveAlert : null}
       {activeSection === 'general' ? (
       <SettingsSection title="General" description="Project identity and supported languages.">
         <div>
@@ -942,7 +963,10 @@ function ProjectSettingsContent({
       ) : null}
 
       {activeSection === 'reader' && topNavSupported ? (
-        <SettingsSection title="Top Navigation" description="Header items for themes that support top navigation.">
+        <SettingsSection title="Top Navigation" description={project.themeId === 'classic-docs'
+          ? 'Choose groups with the same ID in every language. For groups without an ID, use Rename Group in the sidebar.'
+          : 'Header items for themes that support top navigation.'}>
+          {saveAlert}
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -1006,6 +1030,7 @@ function ProjectSettingsContent({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label="Move link up"
                         disabled={index === 0}
                         onClick={() => {
                           const next = [...project.topNavItems];
@@ -1020,6 +1045,7 @@ function ProjectSettingsContent({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label="Move link down"
                         disabled={index === project.topNavItems.length - 1}
                         onClick={() => {
                           const next = [...project.topNavItems];
@@ -1034,6 +1060,7 @@ function ProjectSettingsContent({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label="Remove link"
                         onClick={() =>
                           onProjectChange({
                             topNavItems: project.topNavItems.filter((_, itemIndex) => itemIndex !== index),
@@ -1086,6 +1113,8 @@ function ProjectSettingsContent({
                           {formatTopNavLabelFieldTitle(language)}
                         </div>
                         <Input
+                          aria-label={formatTopNavLabelFieldTitle(language)}
+                          aria-invalid={typeof item.label !== 'string' && item.label[language]?.trim() === ''}
                           value={getTopNavLabelValue(item, language)}
                           onChange={(e) => {
                             const next = [...project.topNavItems];
@@ -1126,6 +1155,8 @@ function ProjectSettingsContent({
                       <div>
                         <div className="mb-1 text-xs text-fd-muted-foreground">External URL</div>
                         <Input
+                          aria-label="External URL"
+                          aria-invalid={!isTopNavDestination(item.href.trim())}
                           value={item.href}
                           onChange={(e) => {
                             const next = [...project.topNavItems];
@@ -1134,6 +1165,11 @@ function ProjectSettingsContent({
                           }}
                           placeholder="https://..."
                         />
+                        {!isTopNavDestination(item.href.trim()) && (
+                          <p role="status" className="mt-1 text-xs text-fd-muted-foreground">
+                            Enter a complete HTTP or HTTPS URL or a path starting with / to save this link.
+                          </p>
+                        )}
                       </div>
                       <label className="flex items-center justify-between gap-3 rounded-md border border-fd-border px-3 py-2 text-sm">
                         <div>
@@ -1694,7 +1730,7 @@ function PageSettingsContent({
         <SettingsSection title="Review Workflow" description="Publication approval for imported or generated content.">
           <div className="flex items-center justify-between gap-2">
             <div className="text-sm font-medium text-fd-foreground">{getReviewSourceLabel(page.review)}</div>
-            <Badge variant="secondary">{page.status === 'published' ? 'Approved' : 'Needs Review'}</Badge>
+            <Badge variant="secondary">{page.review.approvedAt ? 'Approved' : 'Needs Review'}</Badge>
           </div>
 
           <div className="space-y-1 text-xs text-fd-muted-foreground">
@@ -1769,6 +1805,8 @@ export function LocalStudioSettings({
   onSetReviewApproval,
   onDeletePage,
   onProjectChange,
+  projectSaveError,
+  onUndoTopNavigation,
 }: {
   mode: 'page' | 'project';
   page: PageDoc | null;
@@ -1778,6 +1816,8 @@ export function LocalStudioSettings({
   onSetReviewApproval: (approved: boolean) => void;
   onDeletePage: () => void;
   onProjectChange: (patch: ProjectSettingsPatch) => void;
+  projectSaveError?: string | null;
+  onUndoTopNavigation?: () => void;
 }) {
   return (
     <div className="h-full overflow-y-auto p-4">
@@ -1786,6 +1826,8 @@ export function LocalStudioSettings({
           project={project}
           navGroupOptions={navGroupOptions}
           onProjectChange={onProjectChange}
+          projectSaveError={projectSaveError}
+          onUndoTopNavigation={onUndoTopNavigation}
         />
       ) : (
         <PageSettingsContent

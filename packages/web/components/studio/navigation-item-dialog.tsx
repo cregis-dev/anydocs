@@ -18,6 +18,7 @@ type NavigationItemDialogKind = 'page' | 'group' | 'link';
 export type NavigationItemDialogValues = {
   title: string;
   slug: string;
+  groupId?: string;
   href: string;
 };
 
@@ -26,6 +27,7 @@ type NavigationItemDialogConfig = {
   title: string;
   description: string;
   submitLabel: string;
+  allowGroupId?: boolean;
   initialValues?: Partial<NavigationItemDialogValues>;
 };
 
@@ -67,6 +69,7 @@ function NavigationItemDialogForm({
 }) {
   const [title, setTitle] = useState(config.initialValues?.title ?? '');
   const [slug, setSlug] = useState(config.initialValues?.slug ?? '');
+  const [groupId, setGroupId] = useState('');
   const [href, setHref] = useState(config.initialValues?.href ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +99,7 @@ function NavigationItemDialogForm({
         title: title.trim(),
         slug: slug.trim(),
         href: href.trim(),
+        ...(config.allowGroupId && groupId.trim() ? { groupId: groupId.trim() } : {}),
       });
       onOpenChange(false);
     } catch (submitError) {
@@ -134,6 +138,16 @@ function NavigationItemDialogForm({
           <div className="grid gap-2">
             <div className="text-sm font-medium text-fd-foreground">Group title</div>
             <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Group" autoFocus />
+            {config.allowGroupId && (
+              <>
+                <label htmlFor="studio-root-group-id" className="mt-2 text-sm font-medium text-fd-foreground">Group ID (optional)</label>
+                <Input id="studio-root-group-id" value={groupId} onChange={(event) => setGroupId(event.target.value)}
+                  placeholder="announcements" pattern="[a-z0-9]+(-[a-z0-9]+)*" aria-describedby="studio-root-group-hint" />
+                <div id="studio-root-group-hint" className="text-xs leading-5 text-fd-muted-foreground">
+                  For a top navigation link, use the same ID in every language. Use lowercase letters, numbers and hyphens.
+                </div>
+              </>
+            )}
           </div>
         ) : null}
 

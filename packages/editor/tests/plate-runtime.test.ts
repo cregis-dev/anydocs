@@ -745,6 +745,26 @@ test('every slash menu item replaces the trigger block with a valid, round-tripp
   }
 });
 
+test('slash commands cannot replace paragraphs in table headers or body cells', () => {
+  const instance = editorModule.createEditor({
+    initialContent: {
+      version: 1, blocks: [{
+        type: 'table', rows: [true, false].map((header) => ({
+          cells: [{ header, children: [{ type: 'text' as const, text: '/eth' }] }],
+        })),
+      }],
+    },
+  });
+  const raw = getRawPlateEditorForTesting(instance);
+  const before = instance.getContent();
+  for (const row of [0, 1]) {
+    for (const item of SLASH_MENU_ITEMS) {
+      applySlashItem(raw, [0, row, 0, 0], item);
+      assert.deepEqual(instance.getContent(), before, item.key);
+    }
+  }
+});
+
 test('applySlashItem(table) produces a structurally valid table block', () => {
   const instance = editorModule.createEditor({
     initialContent: {
@@ -961,6 +981,59 @@ test('every turn-into target converts a paragraph and round-trips as valid DocCo
     assert.ok(blob.includes('convert me'), `${item.key}: inline text carried over (got ${blob.slice(0, 120)})`);
     const sibling = content.blocks[1] as { children?: Array<{ text?: string }> };
     assert.equal(sibling.children?.[0]?.text, 'sibling', `${item.key}: sibling untouched`);
+  }
+});
+
+test('code conversion preserves run boundaries and reselecting code keeps the original metadata', () => {
+  const initial = { type: 'codeBlock' as const, id: 'sample', language: 'sh', title: 'CLI', code: 'pnpm test' };
+  const instance = editorModule.createEditor({ initialContent: { version: 1, blocks: [
+    initial,
+    { type: 'codeGroup', items: [{ code: 'one\ntwo' }, { code: 'three' }] },
+  ] } });
+  const raw = getRawPlateEditorForTesting(instance) as { children: { children: unknown[] }[] };
+  turnBlockInto(raw, 0, TURN_INTO_ITEMS.find(item => item.key === 'code-block')!);
+  assert.deepEqual(instance.getContent().blocks[0], initial);
+  raw.children[0].children = [{ text: 'pnpm ' }, { text: 'test' }];
+  const paragraph = TURN_INTO_ITEMS.find(item => item.key === 'paragraph')!;
+  turnBlockInto(raw, 0, paragraph);
+  turnBlockInto(raw, 1, paragraph);
+  const blocks = instance.getContent().blocks;
+  assert.equal(blocks[0].type, 'paragraph');
+  assert.equal(blocks[1].type, 'paragraph');
+  assert.deepEqual(blocks[0].children, [{ type: 'text', text: 'pnpm test' }]);
+  assert.deepEqual(blocks[1].children, [{ type: 'text', text: 'one\ntwo\nthree' }]);
+});
+
+test('a code block created by slash or conversion keeps newlines when edited and converted back', () => {
+  for (const viaSlash of [true, false]) {
+    const instance = editorModule.createEditor({
+      initialContent: { version: 1, blocks: [
+        { type: 'paragraph', children: [{ type: 'text', text: viaSlash ? '' : 'one' }] },
+        { type: 'paragraph', children: [{ type: 'text', text: 'sibling' }] },
+      ] },
+    });
+    const raw = getRawPlateEditorForTesting(instance) as {
+      tf: { select(at: unknown): void; insertText(text: string): void; insertBreak(): void };
+      api: { end(at: number[]): unknown };
+    };
+    if (viaSlash) {
+      applySlashItem(raw, 0, SLASH_MENU_ITEMS.find(item => item.key === 'code-block')!);
+      raw.tf.insertText('one');
+    } else {
+      turnBlockInto(raw, 0, TURN_INTO_ITEMS.find(item => item.key === 'code-block')!);
+    }
+    raw.tf.select(raw.api.end([0]));
+    raw.tf.insertBreak();
+    raw.tf.insertText('two');
+    const edited = instance.getContent().blocks;
+    assert.equal(edited.length, 2);
+    assert.equal(edited[0].type, 'codeBlock');
+    assert.equal(edited[0].code, 'one\ntwo');
+    turnBlockInto(raw, 0, TURN_INTO_ITEMS.find(item => item.key === 'paragraph')!);
+    const converted = instance.getContent().blocks;
+    assert.equal(converted[0].type, 'paragraph');
+    assert.deepEqual(converted[0].children, [{ type: 'text', text: 'one\ntwo' }]);
+    assert.deepEqual(converted[1], edited[1]);
   }
 });
 

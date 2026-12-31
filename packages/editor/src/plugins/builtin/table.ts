@@ -16,6 +16,7 @@ import {
 
 import type { EditorPlugin } from '../../../contract/public-api.ts';
 import {
+  PLATE_PARAGRAPH,
   PLATE_TABLE,
   PLATE_TABLE_CELL,
   PLATE_TABLE_HEADER_CELL,
@@ -65,7 +66,9 @@ function rowToPlate(row: TableRow): PlateElementNode {
 function cellToPlate(cell: TableCell): PlateElementNode {
   const node: PlateElementNode = {
     type: cell.header === true ? PLATE_TABLE_HEADER_CELL : PLATE_TABLE_CELL,
-    children: inlineChildrenToPlate(cell.children),
+    // Plate splits the nearest block on Enter. Without a paragraph the
+    // first keystroke can split the cell itself, leaving a ragged table.
+    children: [{ type: PLATE_PARAGRAPH, children: inlineChildrenToPlate(cell.children) }],
   };
   if (cell.id !== undefined) node.id = cell.id;
   return node;
@@ -96,16 +99,17 @@ function tableRowFromPlate(node: PlateElementNode): TableRow {
 }
 
 function tableCellFromPlate(node: PlateElementNode): TableCell {
-  // `@udecode/plate-table`'s normalizer wraps cell content in paragraph
-  // blocks (Plate's cell model is block-based) whenever a Slate operation
-  // touches the cell — e.g. typing in a cell, or `tf.insertNodes` of a
-  // fresh table from the slash menu. DocContentV1 cells hold INLINE children
-  // only, so unwrap any paragraph wrappers before converting; cells coming
-  // straight from `docContentToPlate` (inline children, never normalized)
-  // pass through unchanged.
-  const unwrapped = node.children.flatMap((child) =>
-    isPlateElement(child) && child.type === 'p' ? child.children : [child],
-  );
+  // Canonical cells store inlines only. Preserve paragraph boundaries,
+  // including blank lines, while accepting older unwrapped inline runs.
+  const unwrapped: PlateElementNode['children'] = [];
+  let previousWasParagraph = false;
+  for (const [index, child] of node.children.entries()) {
+    const paragraph = isPlateElement(child) && child.type === PLATE_PARAGRAPH;
+    if (index > 0 && (paragraph || previousWasParagraph)) unwrapped.push({ text: '\n' });
+    if (paragraph) unwrapped.push(...child.children);
+    else unwrapped.push(child);
+    previousWasParagraph = paragraph;
+  }
   const cell: TableCell = {
     children: plateChildrenToInline(unwrapped),
   };

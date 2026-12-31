@@ -15,8 +15,8 @@ import { createPlatePlugin } from '@udecode/plate/react';
 
 import type { EditorPlugin } from '../../../contract/public-api.ts';
 import { PLATE_CODE_BLOCK, PLATE_CODE_GROUP } from '../../converters/element-types.ts';
-import { isPlateElement, isPlateText, type PlateElementNode, type PlateTextNode } from '../../converters/inline-shared.ts';
-import { codeBlockToPlate } from './code-block.ts';
+import { isPlateElement, type PlateElementNode } from '../../converters/inline-shared.ts';
+import { codeBlockFromPlate, codeBlockToPlate } from './code-block.ts';
 
 const CodeGroupPlatePlugin = createPlatePlugin({
   key: PLATE_CODE_GROUP,
@@ -43,14 +43,7 @@ function codeGroupBlockToPlate(block: CodeGroupBlock): PlateElementNode {
 }
 
 function codeBlockToGroupItem(node: PlateElementNode): CodeGroupItem {
-  const code = node.children
-    .filter((child): child is PlateTextNode => isPlateText(child))
-    .map((child) => child.text)
-    .join('');
-  const item: CodeGroupItem = { code };
-  if (typeof node.id === 'string') item.id = node.id;
-  if (typeof node.lang === 'string') item.language = node.lang;
-  if (typeof node.title === 'string') item.title = node.title;
+  const { type: _type, ...item } = codeBlockFromPlate(node);
   return item;
 }
 

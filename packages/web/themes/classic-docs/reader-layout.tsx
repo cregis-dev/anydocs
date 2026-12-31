@@ -1,17 +1,15 @@
-// NOTE: this layout is intentionally NOT a Client Component. The only piece
-// of UI here that depends on `usePathname` is the Search / Ask AI sidebar
-// slot, which is isolated in `<ClassicDocsSearchAskSlot>`. Keeping the layout
-// as a Server Component preserves RSC streaming for the docs reader.
+// Keep the layout on the server. Search, sidebar and header controls resolve
+// the current pathname within their own client boundaries.
 
 import { type CSSProperties } from 'react';
 import Link from 'next/link';
-import { Menu } from 'lucide-react';
 
 import { getDocsUiCopy } from '@/components/docs/docs-ui-copy';
 import { DocsSidebar } from '@/components/docs/sidebar';
 import { DocsReaderColumns } from '@/components/docs/docs-reader-columns';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { ClassicMobileNavigation } from '@/themes/classic-docs/mobile-navigation';
+import { buildClassicNavLinks, coversAllGroups } from '@/lib/themes/classic-nav';
+import { ClassicTopNavigation } from '@/themes/classic-docs/top-navigation';
 import type { DocsThemeReaderLayoutProps } from '@/lib/themes/types';
 import { CLASSIC_DOCS_THEME_CLASS_NAME } from '@/themes/classic-docs/manifest';
 import { ClassicDocsSearchAskSlot } from '@/themes/classic-docs/search-ask-slot';
@@ -44,6 +42,7 @@ export function ClassicDocsReaderLayout({
   searchIndexHref,
   projectName,
   siteTheme,
+  siteNavigation,
 }: DocsThemeReaderLayoutProps) {
   const copy = getDocsUiCopy(lang);
   const configuredSiteTitle = siteTheme.branding?.siteTitle?.trim();
@@ -54,6 +53,7 @@ export function ClassicDocsReaderLayout({
   const showSearch = siteTheme.chrome?.showSearch ?? true;
   const themeStyle = getClassicDocsThemeStyle(siteTheme);
 
+  const links = buildClassicNavLinks(siteNavigation?.topNav, lang, nav, pages);
   const searchSlot = (
     <ClassicDocsSearchAskSlot
       lang={lang}
@@ -73,6 +73,8 @@ export function ClassicDocsReaderLayout({
     searchIndexHref,
     homeLabel,
     showHomeLink: false,
+    linkGroupPages: true,
+    scopeToActiveGroup: coversAllGroups(nav, links),
     showSearch,
     availableLanguages,
     showLanguageSwitcher: true,
@@ -101,7 +103,7 @@ export function ClassicDocsReaderLayout({
       style={themeStyle}
     >
       <DocsReaderColumns
-        gridClassName="lg:grid lg:min-h-dvh lg:grid-cols-[288px_minmax(0,1fr)]"
+        gridClassName="mx-auto max-w-[1440px] lg:grid lg:min-h-dvh lg:grid-cols-[288px_minmax(0,1fr)]"
         sidebarColumn={
           <div className="hidden lg:col-start-1 lg:!block">
             <DocsSidebar {...classicSidebarProps} className="sticky top-0 h-dvh" />
@@ -131,29 +133,13 @@ export function ClassicDocsReaderLayout({
                 </span>
               </Link>
 
-              <Dialog>
-                <DialogTrigger asChild>
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    className="size-8 rounded-md border-fd-border bg-fd-background shadow-none"
-                  >
-                    <Menu className="h-3.5 w-3.5" />
-                    <span className="sr-only">{copy.common.openNavigation}</span>
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="left-0 top-0 h-dvh max-w-[21rem] translate-x-0 translate-y-0 rounded-none border-r border-fd-border bg-fd-background p-0 shadow-none">
-                  <DialogTitle className="sr-only">{copy.common.documentationNavigation}</DialogTitle>
-                  <DialogDescription className="sr-only">{copy.common.navigationDialogDescription}</DialogDescription>
-                  <DocsSidebar
-                    {...classicSidebarProps}
-                    className="h-full border-r-0 bg-fd-card"
-                  />
-                </DialogContent>
-              </Dialog>
+              <ClassicMobileNavigation lang={lang} themeStyle={themeStyle}>
+                <DocsSidebar {...classicSidebarProps} className="h-full border-r-0 bg-fd-card" />
+              </ClassicMobileNavigation>
             </div>
           </div>
 
+          {links.length > 0 && <ClassicTopNavigation links={links} nav={nav} lang={lang} pages={pages} />}
           <main className="min-w-0">{children}</main>
         </div>
       </DocsReaderColumns>

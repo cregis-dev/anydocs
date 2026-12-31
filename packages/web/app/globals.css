@@ -119,6 +119,72 @@ body [data-radix-popper-content-wrapper] {
  * styles below remain — they target `.docs-canonical-view`.
  */
 
+:is(.docs-canonical-view, .docs-markdown-view) [data-doc-table] table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-collapse: collapse;
+  border-radius: 0;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) [data-doc-table] :is(th, td) {
+  /* Keep names readable next to long addresses. Extra columns scroll locally. */
+  min-width: 7rem;
+  padding: 0.625rem 0.875rem;
+  border: 0;
+  border-bottom: 1px solid var(--docs-divider, var(--fd-border));
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) [data-doc-table] th {
+  color: var(--fd-foreground);
+  background: var(--classic-muted, var(--fd-muted));
+  font-weight: 650;
+  font-size: 0.9375rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+[data-doc-table] tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) li > :is(ul, ol) {
+  margin-block: 0.25rem;
+  padding-inline-start: 1.375rem;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) li > ul {
+  list-style-type: circle;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) li > ul > li::marker {
+  color: var(--fd-muted-foreground);
+  font-size: 0.85em;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) li > ul li > ul {
+  list-style-type: square;
+}
+
+:is(.docs-canonical-view, .docs-markdown-view) li > ul li > ul > li::marker {
+  font-size: 0.68em;
+}
+
+.theme-classic-docs :is(.docs-canonical-view, .docs-markdown-view) h2 {
+  font-size: clamp(1.5rem, 1.25rem + 0.5vw, 1.875rem);
+  line-height: 1.35;
+}
+
+.theme-classic-docs :is(.docs-canonical-view, .docs-markdown-view) h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 .docs-canonical-view a,
 .prose a {
   color: var(--docs-link, var(--fd-primary));

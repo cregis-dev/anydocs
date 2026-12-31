@@ -1,3 +1,4 @@
+import { isDocumentDestination } from '../utils/reader-links.ts';
 import {
   DOCS_LANGUAGES,
   isDocsLang,
@@ -82,7 +83,7 @@ function assertOptionalNavGroupId(value: unknown, pathLabel: string): string | u
   return trimmed;
 }
 
-function validateNavItem(input: unknown, pathLabel: string): NavItem {
+function validateNavItem(input: unknown, pathLabel: string, readLegacy: boolean): NavItem {
   if (!isRecord(input) || typeof input.type !== 'string') {
     throw createDocsValidationError(
       'nav-item',
@@ -116,7 +117,7 @@ function validateNavItem(input: unknown, pathLabel: string): NavItem {
         ...(assertOptionalNavGroupId(input.id, pathLabel) ? { id: assertOptionalNavGroupId(input.id, pathLabel) } : {}),
         title: input.title.trim(),
         children: input.children.map((child, index) =>
-          validateNavItem(child, `${pathLabel}.children[${index}]`),
+          validateNavItem(child, `${pathLabel}.children[${index}]`, readLegacy),
         ),
       };
     }
@@ -167,6 +168,12 @@ function validateNavItem(input: unknown, pathLabel: string): NavItem {
         'Provide a non-empty "href" for link navigation items.',
       );
 
+      if (!readLegacy && !isDocumentDestination(input.href.trim())) {
+        throw createDocsValidationError(
+          'nav-item', 'link-href-invalid', 'Use a document path, web URL, mailto or tel link.',
+          { path: pathLabel },
+        );
+      }
       return {
         type: 'link',
         title: input.title.trim(),
@@ -230,6 +237,16 @@ function validateReviewWarning(input: unknown, index: number): PageReviewWarning
     ...(typeof input.remediation === 'string' ? { remediation: input.remediation } : {}),
     ...(isRecord(input.metadata) ? { metadata: input.metadata } : {}),
   };
+}
+
+// Legacy projects also store calendar dates without a time. Date.parse
+// alone accepts numeric fragments and rolls impossible days into next month.
+export function isValidApprovalTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i.test(value) ||
+      !Number.isFinite(Date.parse(value))) return false;
+  const day = value.slice(0, 10);
+  return new Date(day).toISOString().slice(0, 10) === day;
 }
 
 function validatePageReview(input: unknown): PageReview {
@@ -318,7 +335,8 @@ function validatePageReview(input: unknown): PageReview {
     sourceId: input.sourceId.trim(),
     ...(typeof input.itemId === 'string' ? { itemId: input.itemId } : {}),
     ...(typeof input.sourcePath === 'string' ? { sourcePath: input.sourcePath } : {}),
-    ...(typeof input.approvedAt === 'string' ? { approvedAt: input.approvedAt } : {}),
+    // Keep the page editable for reapproval without trusting a corrupt marker.
+    ...(isValidApprovalTimestamp(input.approvedAt) ? { approvedAt: input.approvedAt } : {}),
     ...(isRecord(input.metadata) ? { metadata: input.metadata } : {}),
     ...(Array.isArray(input.warnings)
       ? { warnings: input.warnings.map((warning, index) => validateReviewWarning(warning, index)) }
@@ -382,7 +400,7 @@ function validatePageSeo(input: unknown): PageSeo {
   };
 }
 
-export function validateNavigationDoc(input: unknown): NavigationDoc {
+export function validateNavigationDoc(input: unknown, options: { readLegacy?: boolean } = {}): NavigationDoc {
   if (!isRecord(input)) {
     throw createDocsValidationError(
       'navigation-doc',
@@ -411,7 +429,7 @@ export function validateNavigationDoc(input: unknown): NavigationDoc {
 
   return {
     version: input.version,
-    items: input.items.map((item, index) => validateNavItem(item, `items[${index}]`)),
+    items: input.items.map((item, index) => validateNavItem(item, `items[${index}]`, options.readLegacy === true)),
   };
 }
 
@@ -530,7 +548,7 @@ export function validatePageDoc<TContent = unknown>(
     }
   }
 
-  if (!('content' in input)) {
+  if (!('content' in input) || input.content === undefined) {
     throw createDocsValidationError(
       'page-doc',
       'page-content-required',

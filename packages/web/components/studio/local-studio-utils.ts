@@ -1,13 +1,13 @@
 'use client';
 
-import type { ProjectSiteTopNavItem } from '@anydocs/core';
+import type { PageReadIssue, ProjectSiteTopNavItem } from '@anydocs/core';
 
 import type { ApiSourceDoc, DocsLang, NavItem, NavigationDoc, PageDoc } from '@/lib/docs/types';
 import type { listResolvedProjectPageTemplates } from '@/lib/page-templates';
 
 // ─── Shared Types ─────────────────────────────────────────────────────────────
 
-export type LoadState = { nav: NavigationDoc | null; pages: PageDoc[]; loading: boolean; error: string | null };
+export type LoadState = { nav: NavigationDoc | null; pages: PageDoc[]; issues?: PageReadIssue[]; loading: boolean; error: string | null };
 
 export type ProjectState = {
   name: string;
@@ -260,7 +260,7 @@ export function collectNavPageRefs(items: NavItem[], out: { pageId: string; hidd
   }
 }
 
-export function validateStudioNavAndPages(nav: NavigationDoc | null, pages: PageDoc[]) {
+export function validateStudioNavAndPages(nav: NavigationDoc | null, pages: PageDoc[], issues: PageReadIssue[] = []) {
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -279,6 +279,9 @@ export function validateStudioNavAndPages(nav: NavigationDoc | null, pages: Page
     const refs: { pageId: string; hidden: boolean }[] = [];
     collectNavPageRefs(nav.items, refs);
     const allIds = new Set(pages.map((p) => p.id));
+    for (const issue of issues) {
+      if (issue.reason === 'content' && issue.pageId) allIds.add(issue.pageId);
+    }
     const missing = [...new Set(refs.map((r) => r.pageId))].filter((id) => !allIds.has(id));
     for (const id of missing) errors.push(`导航引用缺失 pageId：${id}`);
 

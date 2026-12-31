@@ -5,7 +5,7 @@ import { Menu } from 'lucide-react';
 import { DocsSidebar } from '@/components/docs/sidebar';
 import { DocsReaderColumns } from '@/components/docs/docs-reader-columns';
 import { getDocsUiCopy } from '@/components/docs/docs-ui-copy';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { DocsThemeReaderLayoutProps } from '@/lib/themes/types';
 import { cn } from '@/lib/utils';
@@ -109,15 +109,14 @@ export function BlueprintReviewReaderLayout({
               </Link>
 
               <Dialog>
-                <DialogTrigger asChild>
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    className="rounded-xl border-[color:var(--blueprint-divider)] bg-fd-card shadow-sm"
-                  >
-                    <Menu className="h-4 w-4" />
-                    <span className="sr-only">{copy.common.openNavigation}</span>
-                  </Button>
+                <DialogTrigger
+                  className={cn(
+                    buttonVariants({ variant: 'secondary', size: 'icon' }),
+                    'rounded-xl border-[color:var(--blueprint-divider)] bg-fd-card shadow-sm',
+                  )}
+                >
+                  <Menu className="h-4 w-4" />
+                  <span className="sr-only">{copy.common.openNavigation}</span>
                 </DialogTrigger>
                 <DialogContent className="left-0 top-0 h-dvh max-w-[23rem] translate-x-0 translate-y-0 rounded-none border-r border-[color:var(--blueprint-divider)] bg-fd-background p-0 shadow-[0_24px_80px_rgba(15,23,42,0.18)]">
                   <DialogTitle className="sr-only">{copy.common.documentationNavigation}</DialogTitle>

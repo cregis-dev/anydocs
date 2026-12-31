@@ -1,4 +1,5 @@
 import type { DocsLang, PageStatus } from '../types/docs.ts';
+import { resolvePageBody } from '../publishing/page-body.ts';
 import { ValidationError } from '../errors/validation-error.ts';
 import { loadProjectContract } from '../fs/content-repository.ts';
 import { listPages, loadPage } from '../fs/docs-repository.ts';
@@ -72,6 +73,15 @@ export async function clonePageToLanguage<TContent = unknown>(
         sourceLang: input.sourceLang,
         sourcePageId: input.sourcePageId,
       },
+    });
+  }
+
+  if (input.includeContent && resolvePageBody(sourcePage).kind === 'unavailable') {
+    throw new ValidationError('Source page content is unavailable for copying.', {
+      entity: 'page-doc',
+      rule: 'page-clone-requires-readable-content',
+      remediation: 'Repair the source page or clone without copying its content.',
+      metadata: { pageId: sourcePage.id },
     });
   }
 

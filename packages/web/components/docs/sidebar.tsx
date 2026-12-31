@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -9,6 +9,8 @@ import type { DocsLang, NavItem, NavigationDoc, PublishedPageSummary } from '@/l
 import { SearchPanel } from '@/components/docs/search-panel';
 import { getDocsUiCopy } from '@/components/docs/docs-ui-copy';
 import { resolveReaderLanguageHref } from '@/lib/docs/language-switch';
+import { isDocumentDestination } from '@anydocs/core/reader';
+import { getGroupLandingPage } from '@/lib/docs/nav';
 import { findReaderPageId } from '@/lib/docs/reader-slug';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
@@ -72,7 +74,7 @@ function NavGroup({
   return (
     <details
       className={cn(
-        'group [&_summary::-webkit-details-marker]:hidden',
+        'group [&_summary::-webkit-details-marker]:hidden [&[open]>summary>svg]:rotate-90',
         isTopLevel ? 'mt-2.5 first:mt-0' : 'mt-1.5',
       )}
       open={defaultOpen}
@@ -90,7 +92,7 @@ function NavGroup({
       >
         <ChevronRight
           className={cn(
-            'shrink-0 text-[color:var(--docs-sidebar-link-subtle,var(--fd-muted-foreground))] transition-transform duration-200 group-open:rotate-90',
+            'shrink-0 text-[color:var(--docs-sidebar-link-subtle,var(--fd-muted-foreground))] transition-transform duration-200',
             isTopLevel ? 'h-3.5 w-3.5' : 'h-4 w-4',
             isActiveBranch && 'text-[color:var(--docs-sidebar-group-accent,var(--fd-primary))]',
           )}
@@ -127,28 +129,47 @@ function NavGroup({
   );
 }
 
-function NavNode({
-  lang,
-  item,
-  pages,
-  activePageId,
-  depth,
-  rootFolderDisplay,
-  groupSummaryClassName,
-  nestedGroupSummaryClassName,
-  groupTitleClassName,
-  groupBranchClassName,
-  sectionHeadingClassName,
-  linkClassName,
-  activeLinkClassName,
-  inactiveLinkClassName,
-}: {
+function LinkedNavGroup({ title, lang, landing, children, active, branchClassName }: {
+  title: string;
+  lang: DocsLang;
+  landing: ReactNode;
+  children: ReactNode;
+  active: boolean;
+  branchClassName?: string;
+}) {
+  const { sidebar } = getDocsUiCopy(lang);
+  const [open, setOpen] = useState(active);
+  const branchId = useId();
+  return (
+    <div className="mt-1.5">
+      <div className="flex items-center">
+        <button
+          type="button"
+          aria-label={`${open ? sidebar.collapseGroup : sidebar.expandGroup} ${title}`}
+          aria-controls={branchId}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="grid size-8 shrink-0 place-items-center rounded-md text-fd-muted-foreground hover:bg-fd-muted hover:text-fd-foreground"
+        >
+          <ChevronRight aria-hidden="true" className={cn('size-4 transition-transform', open && 'rotate-90')} />
+        </button>
+        <div className="min-w-0 flex-1">{landing}</div>
+      </div>
+      <div id={branchId} hidden={!open} className={cn('ml-4 mt-2 space-y-1 border-l pl-3', branchClassName)} data-docs-divider>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function NavNode(props: {
   lang: DocsLang;
   item: NavItem;
   pages: PublishedPageSummary[];
   activePageId: string | null;
   depth: number;
   rootFolderDisplay: 'collapsible' | 'section';
+  linkGroupPages?: boolean;
   groupSummaryClassName?: string;
   nestedGroupSummaryClassName?: string;
   groupTitleClassName?: string;
@@ -158,46 +179,35 @@ function NavNode({
   activeLinkClassName?: string;
   inactiveLinkClassName?: string;
 }) {
-  if (item.type === 'section') {
-    const isActiveBranch = containsActivePage(item, activePageId);
-    return (
-      <NavGroup
-        title={item.title}
-        depth={depth}
-        defaultOpen={isActiveBranch}
-        isActiveBranch={isActiveBranch}
-        groupSummaryClassName={groupSummaryClassName}
-        nestedGroupSummaryClassName={nestedGroupSummaryClassName}
-        groupTitleClassName={groupTitleClassName}
-        groupBranchClassName={groupBranchClassName}
-      >
-        <>
-          {item.children.map((c, idx) => (
-            <NavNode
-              key={`${item.title}-${idx}`}
-              lang={lang}
-              item={c}
-              pages={pages}
-              activePageId={activePageId}
-              depth={depth + 1}
-              rootFolderDisplay={rootFolderDisplay}
-              groupSummaryClassName={groupSummaryClassName}
-              nestedGroupSummaryClassName={nestedGroupSummaryClassName}
-              groupTitleClassName={groupTitleClassName}
-              groupBranchClassName={groupBranchClassName}
-              sectionHeadingClassName={sectionHeadingClassName}
-              linkClassName={linkClassName}
-              activeLinkClassName={activeLinkClassName}
-              inactiveLinkClassName={inactiveLinkClassName}
-            />
-          ))}
-        </>
-      </NavGroup>
-    );
-  }
+  const { lang, item, pages, activePageId, depth, rootFolderDisplay, linkGroupPages,
+    groupSummaryClassName, nestedGroupSummaryClassName, groupTitleClassName, groupBranchClassName,
+    sectionHeadingClassName, linkClassName, activeLinkClassName, inactiveLinkClassName } = props;
 
-  if (item.type === 'folder') {
-    if (rootFolderDisplay === 'section' && depth === 0) {
+  if (item.type === 'section' || item.type === 'folder') {
+    const isActiveBranch = containsActivePage(item, activePageId);
+    const landing = linkGroupPages && depth > 0 ? getGroupLandingPage(item, pages) : null;
+    const children = (landing ? item.children.slice(1) : item.children).map((child, index) => (
+      <NavNode key={`${item.title}-${index}`} {...props} item={child} depth={depth + 1} />
+    ));
+
+    if (landing) {
+      const pageLink = <NavNode {...props} item={landing} />;
+      if (!children.length) return pageLink;
+      return (
+        <LinkedNavGroup
+          key={isActiveBranch ? activePageId : null}
+          title={item.title}
+          lang={lang}
+          landing={pageLink}
+          active={isActiveBranch}
+          branchClassName={groupBranchClassName}
+        >
+          {children}
+        </LinkedNavGroup>
+      );
+    }
+
+    if (item.type === 'folder' && rootFolderDisplay === 'section' && depth === 0) {
       return (
         <div className="mt-8 first:mt-0">
           <div
@@ -208,34 +218,14 @@ function NavNode({
           >
             {item.title}
           </div>
-          <div className="space-y-1">
-            {item.children.map((c, idx) => (
-              <NavNode
-                key={`${item.title}-${idx}`}
-                lang={lang}
-                item={c}
-                pages={pages}
-                activePageId={activePageId}
-                depth={depth + 1}
-                rootFolderDisplay={rootFolderDisplay}
-                groupSummaryClassName={groupSummaryClassName}
-                nestedGroupSummaryClassName={nestedGroupSummaryClassName}
-                groupTitleClassName={groupTitleClassName}
-                groupBranchClassName={groupBranchClassName}
-                sectionHeadingClassName={sectionHeadingClassName}
-                linkClassName={linkClassName}
-                activeLinkClassName={activeLinkClassName}
-                inactiveLinkClassName={inactiveLinkClassName}
-              />
-            ))}
-          </div>
+          <div className="space-y-1">{children}</div>
         </div>
       );
     }
 
-    const isActiveBranch = containsActivePage(item, activePageId);
     return (
       <NavGroup
+        key={isActiveBranch ? activePageId : null}
         title={item.title}
         depth={depth}
         defaultOpen={isActiveBranch}
@@ -245,32 +235,13 @@ function NavNode({
         groupTitleClassName={groupTitleClassName}
         groupBranchClassName={groupBranchClassName}
       >
-        <>
-          {item.children.map((c, idx) => (
-            <NavNode
-              key={`${item.title}-${idx}`}
-              lang={lang}
-              item={c}
-              pages={pages}
-              activePageId={activePageId}
-              depth={depth + 1}
-              rootFolderDisplay={rootFolderDisplay}
-              groupSummaryClassName={groupSummaryClassName}
-              nestedGroupSummaryClassName={nestedGroupSummaryClassName}
-              groupTitleClassName={groupTitleClassName}
-              groupBranchClassName={groupBranchClassName}
-              sectionHeadingClassName={sectionHeadingClassName}
-              linkClassName={linkClassName}
-              activeLinkClassName={activeLinkClassName}
-              inactiveLinkClassName={inactiveLinkClassName}
-            />
-          ))}
-        </>
+        {children}
       </NavGroup>
     );
   }
 
   if (item.type === 'link') {
+    if (!isDocumentDestination(item.href)) return null;
     return (
       <a
         href={item.href}
@@ -332,6 +303,8 @@ type DocsSidebarProps = {
   availableLanguages?: DocsLang[];
   showLanguageSwitcher?: boolean;
   className?: string;
+  linkGroupPages?: boolean;
+  scopeToActiveGroup?: boolean;
   rootFolderDisplay?: 'collapsible' | 'section';
   insetClassName?: string;
   fillHeight?: boolean;
@@ -375,6 +348,8 @@ export function DocsSidebar({
   showLanguageSwitcher = false,
   className,
   rootFolderDisplay = 'collapsible',
+  linkGroupPages = false,
+  scopeToActiveGroup = false,
   insetClassName,
   fillHeight = true,
   searchWrapperClassName,
@@ -442,6 +417,9 @@ export function DocsSidebar({
     searchPlaceholder,
   ]);
   const activePageId = findReaderPageId(pathname, lang, pages);
+  const activeGroup = scopeToActiveGroup && activePageId
+    ? nav.items.find((item) => containsActivePage(item, activePageId))
+    : null;
   const siteTitle = branding?.siteTitle?.trim() ?? '';
   const hasLogo = Boolean(branding?.logoSrc);
   const hasTitle = siteTitle.length > 0;
@@ -535,14 +513,15 @@ export function DocsSidebar({
         )}
       >
         <div className={cn('space-y-1.5', navListClassName)}>
-          {nav.items.map((item, idx) => (
+          {(activeGroup ? [activeGroup] : nav.items).map((item, idx) => (
             <NavNode
-              key={idx}
+              key={item.type === 'section' || item.type === 'folder' ? item.id ?? idx : idx}
               lang={lang}
               item={item}
               pages={pages}
               activePageId={activePageId}
               depth={0}
+              linkGroupPages={linkGroupPages}
               rootFolderDisplay={rootFolderDisplay}
               groupSummaryClassName={groupSummaryClassName}
               nestedGroupSummaryClassName={nestedGroupSummaryClassName}

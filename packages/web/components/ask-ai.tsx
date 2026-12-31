@@ -11,6 +11,7 @@ import {
   buildAskRequestBody,
   formatAskResponseMessage,
   groupAskCitationsBySource,
+  safeCitationUrl,
   isEmptyAskStreamResponse,
   readAskStreamResponse,
   resolveAskFeedbackEndpoint,
@@ -140,7 +141,7 @@ function SourceCard({
   const className =
     'block rounded-xl border border-[color:var(--docs-divider,var(--fd-border))] bg-white/70 p-3 transition hover:border-[color:var(--atlas-primary,var(--fd-primary))]/35 hover:bg-white';
 
-  const href = group.citations.length === 1 ? citation.url : group.url;
+  const href = safeCitationUrl(group.citations.length === 1 ? citation.url : group.url);
 
   if (href) {
     return (

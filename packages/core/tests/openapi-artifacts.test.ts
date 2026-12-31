@@ -8,6 +8,8 @@ import { loadProjectContract } from '../src/fs/content-repository.ts';
 import { saveApiSource } from '../src/fs/api-source-repository.ts';
 import { createNodeApiSourceRepository } from '../src/fs/node-fs-port.ts';
 import { writePublishedOpenApiArtifacts } from '../src/publishing/build-openapi-artifacts.ts';
+import { loadPreviewApiChunks, writePublishedArtifacts } from '../src/publishing/build-artifacts.ts';
+import { loadPublishedSiteBuildArtifacts } from '../src/services/build-service.ts';
 import { initializeProject } from '../src/services/init-service.ts';
 
 async function createTempProjectRoot(): Promise<string> {
@@ -412,4 +414,50 @@ test('buildDocArtifact resolves parameters, requestBody, allOf, cycles, and serv
   } finally {
     await rm(repoRoot, { recursive: true, force: true });
   }
+});
+
+test('preview searches never refetch a remote API and drop a changed or withdrawn source', async (t) => {
+  const repoRoot = await createTempProjectRoot();
+  t.after(() => rm(repoRoot, { recursive: true, force: true }));
+  await initializeProject({ repoRoot, languages: ['en', 'zh'], defaultLanguage: 'en' });
+  const repository = createNodeApiSourceRepository(repoRoot);
+  const input = {
+    id: 'wallet-en', type: 'openapi', lang: 'en', status: 'published',
+    source: { kind: 'url', url: 'https://example.invalid/only-during-build' },
+    runtime: { routeBase: '/reference/custom-en' }, display: { title: 'Wallet' },
+  } as const;
+  await saveApiSource(repository, input);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    openapi: '3.0.0', info: { title: 'Wallet', version: '1' },
+    paths: { '/balance': { get: { summary: 'Wallet balance', operationId: 'balance', responses: {} } } },
+  }));
+  const loaded = await loadProjectContract(repoRoot);
+  if (!loaded.ok) throw loaded.error;
+  const contract = loaded.value;
+  const sites = await loadPublishedSiteBuildArtifacts({ repoRoot });
+  const file = path.join(contract.paths.artifactRoot, 'search-find.en.json');
+  const previewSearchRoot = path.join(repoRoot, 'private-preview');
+  const snapshot = path.join(previewSearchRoot, 'operations.en.json');
+  const lookup = () => loadPreviewApiChunks(contract, 'en', previewSearchRoot);
+  const expected = ['/en/reference/custom-en/balance'];
+  await writePublishedArtifacts(contract, sites, { previewSearchRoot });
+  assert.doesNotMatch(await readFile(snapshot, 'utf8'), /only-during-build/);
+  assert.doesNotMatch(await readFile(file, 'utf8'), /only-during-build|previewApiChunks/);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual((await lookup()).map(item => item.href), expected);
+  assert.deepEqual(await loadPreviewApiChunks(contract, 'en'), []);
+  assert.deepEqual(await loadPreviewApiChunks(contract, 'zh', previewSearchRoot), []);
+  // A normal export can replace the entire public directory during preview.
+  await rm(contract.paths.artifactRoot, { recursive: true });
+  await writePublishedArtifacts(contract, sites);
+  assert.doesNotMatch(await readFile(file, 'utf8'), /only-during-build|previewApiChunks/);
+  assert.deepEqual((await lookup()).map(item => item.href), expected);
+  await saveApiSource(repository, { ...input, source: { kind: 'url', url: 'https://example.invalid/changed' } });
+  assert.deepEqual(await lookup(), []);
+  await saveApiSource(repository, { ...input, status: 'draft' });
+  assert.deepEqual(await lookup(), []);
+  await saveApiSource(repository, input);
+  await writeFile(snapshot, '{');
+  assert.deepEqual(await lookup(), []);
+  assert.equal(fetch.mock.callCount(), 2);
 });

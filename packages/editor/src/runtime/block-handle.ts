@@ -28,6 +28,7 @@ import {
   PLATE_BLOCKQUOTE,
   PLATE_CALLOUT,
   PLATE_CODE_BLOCK,
+  PLATE_CODE_GROUP,
   PLATE_HEADING,
   PLATE_LIST_BULLETED,
   PLATE_LIST_ITEM,
@@ -36,6 +37,8 @@ import {
   PLATE_LIST_TODO,
   PLATE_PARAGRAPH,
 } from '../converters/element-types.ts';
+import { isPlateElement } from '../converters/inline-shared.ts';
+import { codeBlockFromPlate, codeBlockToPlate } from '../plugins/builtin/code-block.ts';
 
 // -----------------------------------------------------------------------------
 // Editor structural minimum
@@ -97,7 +100,8 @@ const TEXT_CONTAINER_TYPES = new Set<string>([
 function collectText(node: AnyNode): string {
   if (typeof node.text === 'string') return node.text;
   if (!Array.isArray(node.children)) return '';
-  return node.children.map(collectText).join('');
+  if (node.type === PLATE_CODE_BLOCK && isPlateElement(node)) return codeBlockFromPlate(node).code;
+  return node.children.map(collectText).join(node.type === PLATE_CODE_GROUP ? '\n' : '');
 }
 
 /**
@@ -191,10 +195,7 @@ export const TURN_INTO_ITEMS: ReadonlyArray<TurnIntoItem> = [
     label: 'Code block',
     produces: PLATE_CODE_BLOCK,
     // Code holds raw text only — flatten whatever inline content arrives.
-    build: (children) => ({
-      type: PLATE_CODE_BLOCK,
-      children: [{ text: children.map(collectText).join('') }],
-    }),
+    build: (children) => codeBlockToPlate({ type: 'codeBlock', code: children.map(collectText).join('') }),
   },
 ];
 
@@ -205,7 +206,7 @@ export const TURN_INTO_ITEMS: ReadonlyArray<TurnIntoItem> = [
 export function turnBlockInto(editorLike: unknown, index: number, item: TurnIntoItem): void {
   const editor = editorLike as BlockEditor;
   const block = editor.children[index];
-  if (!block) return;
+  if (!block || block.type === item.produces) return;
   const inline = extractInlineChildren(block);
   const safeInline = inline.length > 0 ? inline : [{ text: '' }];
   editor.tf.removeNodes({ at: [index] });

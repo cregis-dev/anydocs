@@ -101,6 +101,7 @@ import {
   pageBelongsToGroup,
   resolveTopNavLabel,
 } from '@/lib/themes/atlas-nav';
+import { isTopNavDestination, isVisibleTopNavItem } from '@anydocs/core/reader';
 import { cn } from '@/lib/utils';
 import { MacWindow } from '@/lib/desktop-shell';
 import {
@@ -340,26 +341,47 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
   const isConnected = !load.error && !load.loading;
   const lastSavedTime = saving
     ? 'Saving...'
-    : dirty
-      ? 'Unsaved changes'
-      : navDirty
-        ? 'Unsaved navigation changes'
-        : saveError
-          ? 'Save failed'
+    : saveError
+      ? 'Save failed'
+      : dirty
+        ? 'Unsaved changes'
+        : navDirty
+          ? 'Unsaved navigation changes'
           : 'All changes saved';
-  const projectSaveStatus = projectSaving ? 'Saving project...' : projectDirty ? 'Unsaved project settings' : projectSaveError ? 'Project save failed' : null;
+  const projectSaveStatus = projectSaving ? 'Saving project...' : projectSaveError ? 'Project save failed' : projectDirty ? 'Unsaved project settings' : null;
   const selectedProject = useMemo(
     () => recentProjects.find((project) => project.id === projectId) ?? null,
     [projectId, recentProjects],
   );
   const navDirtyRef = useRef(false);
   navDirtyRef.current = navDirty;
-  const navDraftRef = useRef<NavigationDoc | null>(null);
-  navDraftRef.current = navDraft;
+  const scope = useMemo(() => ({ projectId, path: selectedProject?.path, lang }), [projectId, selectedProject?.path, lang]);
+  const currentScope = useRef(scope);
+  const pendingPageSave = useRef<Promise<PageDoc | null> | null>(null);
+  const lastPageAttempt = useRef<number | null>(null);
+  const pageListVersion = useRef(0);
+  const creatingRef = useRef(false);
+  const [creating, setCreating] = useState(false);
+  const deletingRef = useRef(false);
+  const [deleting, setDeleting] = useState(false);
   const savingNavRef = useRef(false);
-  savingNavRef.current = savingNav;
+  const pendingNavSave = useRef<Promise<NavigationDoc> | null>(null);
   const navDirtyTickRef = useRef(0);
   navDirtyTickRef.current = navDirtyTick;
+  const projectDirtyRef = useRef(false);
+  projectDirtyRef.current = projectDirty;
+  const projectDirtyTickRef = useRef(0);
+  projectDirtyTickRef.current = projectDirtyTick;
+  const projectSavingRef = useRef(false);
+  const savedTopNavRef = useRef<ProjectSiteTopNavItem[]>([]);
+  // An in-flight save may finish after a newer edit. Retry only the newer
+  // revision, never an unchanged failed request in an autosave loop.
+  const lastNavAttempt = useRef<number | null>(null);
+  const lastProjectAttempt = useRef<number | null>(null);
+  const reloadVersion = useRef(0);
+  const removingLanguage = !!(lang && projectState && !projectState.languages.includes(lang));
+  const lockDocument = deleting || (projectSaving && removingLanguage);
+  const languageChangeBlocked = load.loading || saving || creating || deleting || navDirty || savingNav || projectDirty || projectSaving;
   const canOpenLocalPath = hasNativeDesktopPathOpener();
 
   const stopPreviewSessions = useCallback(async () => {
@@ -369,6 +391,34 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       // Preview cleanup should not block project switching or closing.
     }
   }, [projectId, selectedProject, studioHost]);
+
+  // Dirty/autosave refs are declared up front so flushDirtyActive (and the
+  // context-change handlers below) can reach them without depending on
+  // declaration order. The `.current = ...` sync assignments still live next
+  // to the autosave effect where the source state is set up.
+  const dirtyRef = useRef(false);
+  const dirtyTickRef = useRef(0);
+  const activeRef = useRef<PageDoc | null>(null);
+  const onSaveRef = useRef<((next: PageDoc) => Promise<PageDoc | null>) | null>(null);
+
+  // Flush pending edits on the current page before the surrounding context
+  // (page, language, project) is torn down. Returns false if the save failed
+  // or if the user kept editing during the save (dirtyTick bumped), so callers
+  // can bail out of the transition and preserve in-progress work.
+  const flushDirtyActive = useCallback(async (): Promise<boolean> => {
+    if (pendingPageSave.current && !(await pendingPageSave.current)) return false;
+    if (!dirtyRef.current || !activeRef.current) return true;
+    const save = onSaveRef.current;
+    if (!save) return false;
+    const saved = await save(activeRef.current);
+    return saved !== null;
+  }, []);
+
+  const canLeaveProject = useCallback(async () => {
+    if (!(await flushDirtyActive())) return false;
+    return !navDirtyRef.current && !savingNavRef.current && !projectDirtyRef.current &&
+      !projectSavingRef.current && !deletingRef.current && !creatingRef.current;
+  }, [flushDirtyActive]);
 
   const handleOpenFolder = useCallback(async (projectPathOverride?: string) => {
     if (!bootContext.canOpenExternalProject) {
@@ -381,7 +431,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       const projectPath = projectPathOverride
         ? normalizeAbsoluteProjectPath(projectPathOverride)
         : await pickNativeProjectPath();
-      if (!projectPath) {
+      if (!projectPath || !(await canLeaveProject())) {
         return;
       }
 
@@ -398,28 +448,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     } finally {
       setIsOpeningFolder(false);
     }
-  }, [bootContext.canManageRecentProjects, bootContext.canOpenExternalProject, recentProjects, stopPreviewSessions]);
-
-  // Dirty/autosave refs are declared up front so flushDirtyActive (and the
-  // context-change handlers below) can reach them without depending on
-  // declaration order. The `.current = ...` sync assignments still live next
-  // to the autosave effect where the source state is set up.
-  const dirtyRef = useRef(false);
-  const dirtyTickRef = useRef(0);
-  const activeRef = useRef<PageDoc | null>(null);
-  const onSaveRef = useRef<((next: PageDoc) => Promise<PageDoc | null>) | null>(null);
-
-  // Flush pending edits on the current page before the surrounding context
-  // (page, language, project) is torn down. Returns false if the save failed
-  // or if the user kept editing during the save (dirtyTick bumped), so callers
-  // can bail out of the transition and preserve in-progress work.
-  const flushDirtyActive = useCallback(async (): Promise<boolean> => {
-    if (!dirtyRef.current || !activeRef.current) return true;
-    const save = onSaveRef.current;
-    if (!save) return false;
-    const saved = await save(activeRef.current);
-    return saved !== null;
-  }, []);
+  }, [bootContext.canManageRecentProjects, bootContext.canOpenExternalProject, canLeaveProject, recentProjects, stopPreviewSessions]);
 
   // Story 13.2: shell keyboard shortcuts — ⌘\ toggles the VaultSidebar, ⌘. toggles
   // the LocalAgentPanel. Requires meta/ctrl so typing "\" or "." in the editor is safe.
@@ -447,11 +476,13 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       throw new Error('Create Project is available in the desktop Studio runtime.');
     }
 
-    if (!(await flushDirtyActive())) return;
+    if (!(await canLeaveProject())) return;
 
     const projectPath = normalizeAbsoluteProjectPath(projectPathInput);
     await stopPreviewSessions();
+    if (!(await canLeaveProject())) return;
     const created = await studioHost.createProject({ projectPath, agent: 'codex' });
+    if (!(await canLeaveProject())) return;
     const projectRoot = created.project.paths.projectRoot;
     const { current, projects } = registerRecentProject(recentProjects, projectRoot);
     if (bootContext.canManageRecentProjects) {
@@ -464,7 +495,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
   }, [
     bootContext.canManageRecentProjects,
     bootContext.mode,
-    flushDirtyActive,
+    canLeaveProject,
     recentProjects,
     setWorkflowMessage,
     stopPreviewSessions,
@@ -476,8 +507,9 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       return;
     }
 
-    if (!(await flushDirtyActive())) return;
+    if (!(await canLeaveProject())) return;
     await stopPreviewSessions();
+    if (!(await canLeaveProject())) return;
     const updated = recentProjects.map(p =>
       p.id === project.id
         ? { ...p, lastOpened: Date.now() }
@@ -488,13 +520,14 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     }
     setRecentProjects(updated);
     setProjectId(project.id);
-  }, [bootContext.canManageRecentProjects, bootContext.canSwitchProjects, flushDirtyActive, recentProjects, stopPreviewSessions]);
+  }, [bootContext.canManageRecentProjects, bootContext.canSwitchProjects, canLeaveProject, recentProjects, stopPreviewSessions]);
 
   const handleCloseProject = useCallback(async () => {
-    if (!(await flushDirtyActive())) return;
+    if (!(await canLeaveProject())) return;
     await stopPreviewSessions();
+    if (!(await canLeaveProject())) return;
     setProjectId('');
-  }, [flushDirtyActive, stopPreviewSessions]);
+  }, [canLeaveProject, stopPreviewSessions]);
 
   const handleRecentProjectRemove = useCallback((project: StudioProject) => {
     if (!bootContext.canManageRecentProjects) {
@@ -508,11 +541,15 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
 
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
-  const previousLangRef = useRef<DocsLang | null>(lang);
   const pendingLanguagePageSlugRef = useRef<string | null>(null);
   const pendingPageIdFromUrlRef = useRef<string | null>(null);
 
   const reload = useCallback(async () => {
+    const request = ++reloadVersion.current;
+    const pagesVersion = pageListVersion.current;
+    const settingsVersion = projectDirtyTickRef.current;
+    const navigationVersion = navDirtyTickRef.current;
+    const startedWithDraft = navDirtyRef.current || savingNavRef.current;
     if (!projectId) {
       setLoad({ nav: null, pages: [], loading: false, error: null });
       setNavDraft(null);
@@ -537,6 +574,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       for (let attempt = 0; ; attempt += 1) {
         try {
           project = await studioHost.getProject(projectId, selectedProject.path);
+          if (request !== reloadVersion.current) return;
           const nextLang = lang && project.config.languages.includes(lang)
             ? lang
             : project.config.defaultLanguage;
@@ -546,12 +584,14 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
             studioHost.getApiSources(projectId, selectedProject.path),
           ]);
 
+          if (request !== reloadVersion.current) return;
           if (lang !== nextLang) {
             setLang(nextLang);
           }
 
           break;
         } catch (error) {
+          if (request !== reloadVersion.current) return;
           if (attempt >= STUDIO_BOOTSTRAP_RETRY_DELAYS_MS.length || !isTransientStudioBootstrapError(error)) {
             throw error;
           }
@@ -563,45 +603,54 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       const nextLang = lang && project.config.languages.includes(lang)
         ? lang
         : project.config.defaultLanguage;
-      setProjectState({
-        name: project.config.name,
-        projectRoot: project.paths.projectRoot,
-        languages: project.config.languages,
-        defaultLanguage: project.config.defaultLanguage,
-        themeId: project.config.site.theme.id,
-        siteTitle: project.config.site.theme.branding?.siteTitle ?? '',
-        homeLabel: project.config.site.theme.branding?.homeLabel ?? '',
-        faviconSrc: project.config.site.theme.branding?.faviconSrc ?? '',
-        logoSrc: project.config.site.theme.branding?.logoSrc ?? '',
-        logoAlt: project.config.site.theme.branding?.logoAlt ?? '',
-        showSearch: project.config.site.theme.chrome?.showSearch ?? true,
-        primaryColor: project.config.site.theme.colors?.primary ?? '',
-        primaryForegroundColor: project.config.site.theme.colors?.primaryForeground ?? '',
-        accentColor: project.config.site.theme.colors?.accent ?? '',
-        accentForegroundColor: project.config.site.theme.colors?.accentForeground ?? '',
-        sidebarActiveColor: project.config.site.theme.colors?.sidebarActive ?? '',
-        sidebarActiveForegroundColor: project.config.site.theme.colors?.sidebarActiveForeground ?? '',
-        codeTheme: project.config.site.theme.codeTheme ?? 'github-dark',
-        topNavItems: project.config.site.navigation?.topNav ?? [],
-        authoringTemplates: listResolvedProjectPageTemplates(project.config),
-        apiSources: apiSources.sources,
-        outputDir: project.config.build?.outputDir ?? '',
-        siteUrl: project.config.site?.url ?? '',
-        projectId: project.config.projectId,
-      });
-      const preserveDraftNavigation = navDirtyRef.current || savingNavRef.current;
-      setLoad({
-        nav: preserveDraftNavigation ? navDraftRef.current ?? nav : nav,
-        pages: pages.pages,
+      if (projectDirtyTickRef.current === settingsVersion) {
+        savedTopNavRef.current = project.config.site.navigation?.topNav ?? [];
+        setProjectState({
+          name: project.config.name,
+          projectRoot: project.paths.projectRoot,
+          languages: project.config.languages,
+          defaultLanguage: project.config.defaultLanguage,
+          themeId: project.config.site.theme.id,
+          siteTitle: project.config.site.theme.branding?.siteTitle ?? '',
+          homeLabel: project.config.site.theme.branding?.homeLabel ?? '',
+          faviconSrc: project.config.site.theme.branding?.faviconSrc ?? '',
+          logoSrc: project.config.site.theme.branding?.logoSrc ?? '',
+          logoAlt: project.config.site.theme.branding?.logoAlt ?? '',
+          showSearch: project.config.site.theme.chrome?.showSearch ?? true,
+          primaryColor: project.config.site.theme.colors?.primary ?? '',
+          primaryForegroundColor: project.config.site.theme.colors?.primaryForeground ?? '',
+          accentColor: project.config.site.theme.colors?.accent ?? '',
+          accentForegroundColor: project.config.site.theme.colors?.accentForeground ?? '',
+          sidebarActiveColor: project.config.site.theme.colors?.sidebarActive ?? '',
+          sidebarActiveForegroundColor: project.config.site.theme.colors?.sidebarActiveForeground ?? '',
+          codeTheme: project.config.site.theme.codeTheme ?? 'github-dark',
+          topNavItems: project.config.site.navigation?.topNav ?? [],
+          authoringTemplates: listResolvedProjectPageTemplates(project.config),
+          apiSources: apiSources.sources,
+          outputDir: project.config.build?.outputDir ?? '',
+          siteUrl: project.config.site?.url ?? '',
+          projectId: project.config.projectId,
+        });
+        setProjectDirty(false);
+        setProjectSaveError(null);
+      }
+      // A navigation PUT may already have completed while this GET was
+      // in flight. Its response must not be replaced with an older tree.
+      const preserveDraftNavigation = lang === nextLang && (startedWithDraft || navDirtyRef.current ||
+        savingNavRef.current || navigationVersion !== navDirtyTickRef.current);
+      const preservePages = lang === nextLang && pagesVersion !== pageListVersion.current;
+      setLoad(current => ({
+        // Keep the last successful snapshot separate from editable drafts.
+        nav: preserveDraftNavigation ? current.nav ?? nav : nav,
+        pages: preservePages ? current.pages : pages.pages,
+        issues: pages.issues,
         loading: false,
         error: null,
-      });
+      }));
       if (!preserveDraftNavigation) {
         setNavDraft(nav);
         setNavDirty(false);
       }
-      setProjectDirty(false);
-      setProjectSaveError(null);
       const currentActiveId = activeIdRef.current;
       const fallbackPageId =
         pendingLanguagePageSlugRef.current
@@ -613,10 +662,11 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       pendingPageIdFromUrlRef.current = null;
 
       // Only reset activeId if it's not valid for the newly loaded language/project.
-      if (!currentActiveId || !pages.pages.find((p) => p.id === currentActiveId)) {
+      if (!preservePages && (!currentActiveId || !pages.pages.find((p) => p.id === currentActiveId))) {
         setActiveId(fallbackPageId ?? pages.pages[0]?.id ?? null);
       }
     } catch (e: unknown) {
+      if (request !== reloadVersion.current) return;
       const msg = describeLoadError(e);
       setProjectState(null);
       setRightSidebarMode(null);
@@ -659,19 +709,31 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }, [isProjectLocked, activeId]);
 
-  // Clear the previous-language page selection before passive effects run so
-  // desktop mode does not fetch a pageId that only exists in the old language.
+  // A draft belongs to one project root and language. Drop the outgoing
+  // controls before any passive loads or debounced writes for the new scope.
   useLayoutEffect(() => {
-    if (previousLangRef.current === lang) {
-      return;
+    if (currentScope.current === scope) return;
+    if (currentScope.current.projectId !== scope.projectId || currentScope.current.path !== scope.path) {
+      setProjectState(null);
+      savedTopNavRef.current = [];
+      setProjectSaveError(null);
+      setProjectDirty(false);
     }
-
-    previousLangRef.current = lang;
+    currentScope.current = scope;
+    reloadVersion.current++;
     setActiveId(null);
     setActive(null);
     setActiveLoading(false);
-    setRightSidebarMode((current) => (current === 'page' ? null : current));
-  }, [lang]);
+    setDirty(false);
+    setSaveError(null);
+    setNavDraft(null);
+    setNavDirty(false);
+    setNavSaveError(null);
+    setCreateMenuOpen(false);
+    setSidebarCreateDialog(null);
+    setLoad({ nav: null, pages: [], loading: !!scope.projectId, error: null });
+    setRightSidebarMode(current => current === 'page' ? null : current);
+  }, [scope]);
 
   useEffect(() => {
     void reload();
@@ -719,7 +781,6 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
   }, [lang, activeId, projectId, selectedProject, studioHost]);
 
   const title = active?.title ?? 'No page selected';
-  const status = active?.status ?? 'draft';
 
   const filteredPages = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -727,14 +788,14 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     return load.pages.filter((p) => `${p.title} ${p.slug}`.toLowerCase().includes(q));
   }, [filter, load.pages]);
 
-  const validation = useMemo(() => validateStudioNavAndPages(navDraft, load.pages), [navDraft, load.pages]);
+  const validation = useMemo(() => validateStudioNavAndPages(navDraft, load.pages, load.issues), [navDraft, load.pages, load.issues]);
   const currentTheme = useMemo(
     () => (projectState ? docsThemeRegistry[projectState.themeId] ?? null : null),
     [projectState],
   );
   const configuredTopNavEntries = useMemo(
     () =>
-      (projectState?.topNavItems ?? []).map((item) => ({
+      (projectState?.topNavItems ?? []).filter(isVisibleTopNavItem).map((item) => ({
         item,
         label: resolveTopNavLabel(item.label, lang ?? projectState?.defaultLanguage ?? 'en'),
       })),
@@ -770,7 +831,10 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     [topNavEntries],
   );
   const showStudioTopNav = !!(
-    currentTheme?.capabilities.navigation.topNav &&
+    // Classic exposes header links through Reader settings, but its authoring
+    // tree must stay complete even when only one announcement group is linked.
+    currentTheme?.id === 'atlas-docs' &&
+    currentTheme.capabilities.navigation.topNav &&
     topNavEntries.length > 0
   );
   const activePageTopNavGroupId = useMemo(() => {
@@ -829,86 +893,147 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     });
   }, [activePageTopNavGroupId, showStudioTopNav, topNavGroupEntries]);
 
+  // Editor autosave, explicit flush, approval and sidebar status changes
+  // share one writer. A delayed response may acknowledge only its own draft.
   const onSave = useCallback(
-    async (next: PageDoc): Promise<PageDoc | null> => {
-      if (!lang) {
-        return null;
+    (next: PageDoc, action?: PageStatus | 'approve'): Promise<PageDoc | null> => {
+      if (pendingPageSave.current) return pendingPageSave.current;
+      const projectPath = selectedProject?.path;
+      if (!lang || !projectPath || currentScope.current !== scope || next.lang !== lang || deletingRef.current) {
+        return Promise.resolve(null);
       }
+      const current = activeIdRef.current === next.id;
+      const startTick = dirtyTickRef.current;
+      if (current) lastPageAttempt.current = startTick;
       setSaving(true);
       setSaveError(null);
-      if (!selectedProject?.path) {
-        setSaveError('Reopen the project root to continue.');
-        setSaving(false);
-        return null;
-      }
-      const startTick = dirtyTickRef.current;
-      try {
-        const saved = await studioHost.savePage(lang, next, projectId, selectedProject.path);
-        setLoad((current) => ({
-          ...current,
-          pages: upsertPageInList(current.pages, saved),
-        }));
-        // Only reset `active`/`dirty` when nothing was typed during the save.
-        // If `dirtyTick` advanced, the editor state has strictly newer content
-        // than `saved`; overwriting with the server response would silently
-        // drop those keystrokes, and clearing `dirty` would defeat the next
-        // autosave. Leave both alone and signal "not clean" to the caller.
-        if (dirtyTickRef.current === startTick) {
+
+      const write = async () => {
+        try {
+          const page = current ? next : await studioHost.getPage(lang, next.id, projectId, projectPath);
+          if (currentScope.current !== scope) return null;
+          if (action === 'approve' && (!page.review?.required || page.review.approvedAt)) return null;
+          const updated = action ? {
+            ...page,
+            status: action === 'approve' ? 'published' as const : action,
+            ...(action === 'approve' && page.review ? {
+              review: { ...page.review, approvedAt: new Date().toISOString() },
+            } : {}),
+            updatedAt: new Date().toISOString(),
+          } : page;
+          if (updated.status === 'published' && updated.review?.required && !updated.review.approvedAt) {
+            throw new Error('This revision requires review. Choose In Review to save it without publishing, or approve the revision.');
+          }
+          const saved = await studioHost.savePage(lang, updated, projectId, projectPath);
+          if (currentScope.current !== scope) return null;
+          pageListVersion.current++;
+          setLoad(state => ({ ...state, pages: upsertPageInList(state.pages, saved) }));
+          if (!current || activeIdRef.current !== saved.id) return saved;
+          if (dirtyTickRef.current !== startTick) {
+            // Keep typing that happened during a status change. Never carry
+            // an approval across revisions or revive a cleared approval.
+            if (action && action !== 'approve') {
+              setActive(draft => {
+                if (!draft || draft.id !== saved.id || draft.status !== page.status) return draft;
+                if (saved.status === 'published' && draft.review?.required && !draft.review.approvedAt) return draft;
+                return { ...draft, status: saved.status };
+              });
+            }
+            return null;
+          }
+          activeRef.current = saved;
+          dirtyRef.current = false;
           setActive(saved);
           setDirty(false);
           return saved;
+        } catch (error) {
+          if (currentScope.current === scope) setSaveError(error instanceof Error ? error.message : 'Failed to save page');
+          return null;
         }
-        return null;
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : 'Failed to save page';
-        setSaveError(msg);
-        return null;
-      } finally {
+      };
+      pendingPageSave.current = write().finally(() => {
+        pendingPageSave.current = null;
         setSaving(false);
-      }
+      });
+      return pendingPageSave.current;
     },
-    [lang, projectId, selectedProject, studioHost],
+    [lang, projectId, scope, selectedProject, studioHost],
   );
 
   const onSaveNav = useCallback(async () => {
-    if (!navDraft) return;
-    if (!lang) return;
+    if (!navDraft || !lang || savingNavRef.current || scope !== currentScope.current) return;
+    if (navDirtyTick !== navDirtyTickRef.current) return;
+    const revision = navDirtyTick;
+    lastNavAttempt.current = revision;
     if (validation.errors.length) {
       setNavSaveError(validation.errors[0] ?? 'Navigation validation failed');
       return;
     }
-    setSavingNav(true);
-    setNavSaveError(null);
     if (!selectedProject?.path) {
       setNavSaveError('Reopen the project root to continue.');
-      setSavingNav(false);
       return;
     }
+    savingNavRef.current = true;
+    setSavingNav(true);
+    setNavSaveError(null);
     try {
-      const saved = await studioHost.saveNavigation(lang, navDraft, projectId, selectedProject.path);
-      setLoad((current) => ({
-        ...current,
-        nav: saved,
-      }));
+      pendingNavSave.current = studioHost.saveNavigation(lang, navDraft, projectId, selectedProject.path);
+      const saved = await pendingNavSave.current;
+      if (scope !== currentScope.current) return;
+      setLoad(current => ({ ...current, nav: saved }));
+      if (navDirtyTickRef.current !== revision) return;
+      navDirtyRef.current = false;
       setNavDraft(saved);
       setNavDirty(false);
+      return saved;
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to save navigation';
-      setNavSaveError(msg);
+      if (scope === currentScope.current && navDirtyTickRef.current === revision) setNavSaveError(msg);
     } finally {
+      pendingNavSave.current = null;
+      savingNavRef.current = false;
       setSavingNav(false);
     }
-  }, [lang, navDraft, validation.errors, projectId, selectedProject, studioHost]);
+  }, [lang, navDraft, navDirtyTick, validation.errors, projectId, scope, selectedProject, studioHost]);
+
+  const changeProjectSettings = useCallback((patch: Parameters<typeof applyProjectPatch>[1]) => {
+    setProjectState((current) => (current ? applyProjectPatch(current, patch) : current));
+    setProjectSaveError(null);
+    setProjectDirty(true);
+    setProjectDirtyTick((tick) => tick + 1);
+  }, []);
+
+  const undoTopNavigation = () => changeProjectSettings({ topNavItems: savedTopNavRef.current });
 
   const onSaveProject = useCallback(async () => {
-    if (!projectState) return;
-    setProjectSaving(true);
-    setProjectSaveError(null);
-    if (!selectedProject?.path) {
-      setProjectSaveError('Reopen the project root to continue.');
-      setProjectSaving(false);
+    if (!projectState || projectSavingRef.current || savingNavRef.current || navDirtyRef.current || deletingRef.current) return;
+    if (scope !== currentScope.current || projectDirtyTick !== projectDirtyTickRef.current || creatingRef.current) return;
+    if (removingLanguage && (dirtyRef.current || pendingPageSave.current)) return;
+    const revision = projectDirtyTick;
+    lastProjectAttempt.current = revision;
+    for (const item of projectState.topNavItems) {
+      if (typeof item.label === 'string') continue;
+      const missing = Object.entries(item.label).find(([, label]) => typeof label === 'string' && !label.trim());
+      if (missing) {
+        setProjectSaveError(`Complete the top navigation label for ${missing[0]} before saving.`);
+        return;
+      }
+    }
+    if (projectState.topNavItems.some(
+      (item) => item.type === 'external' && !isTopNavDestination(item.href.trim()) &&
+        !savedTopNavRef.current.some((previous) =>
+          previous.type === 'external' && previous.id === item.id && previous.href === item.href),
+    )) {
+      setProjectSaveError('Complete or remove the invalid top navigation URL before saving.');
       return;
     }
+    if (!selectedProject?.path) {
+      setProjectSaveError('Reopen the project root to continue.');
+      return;
+    }
+    projectSavingRef.current = true;
+    setProjectSaving(true);
+    setProjectSaveError(null);
     try {
       const branding = {
         ...(projectState.siteTitle.trim() ? { siteTitle: projectState.siteTitle.trim() } : {}),
@@ -956,11 +1081,13 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
           : {},
       };
       const response: StudioProjectResponse = await studioHost.updateProject(patch, projectId, selectedProject.path);
+      savedTopNavRef.current = response.config.site.navigation?.topNav ?? [];
       const apiSourcesResponse = await studioHost.replaceApiSources(
         sanitizeApiSourcesForSave(projectState.apiSources),
         projectId,
         selectedProject.path,
       );
+      if (projectDirtyTickRef.current !== revision) return;
       setProjectState((current) =>
         current
           ? {
@@ -991,21 +1118,23 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
             }
           : current,
       );
+      setProjectDirty(false);
       if (!response.config.languages.includes(lang ?? response.config.defaultLanguage)) {
         setLang(response.config.defaultLanguage);
+        return; // The new scope performs its own reload.
       }
-      setProjectDirty(false);
       await reload();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to save project settings';
-      setProjectSaveError(msg);
+      if (projectDirtyTickRef.current === revision) setProjectSaveError(msg);
     } finally {
+      projectSavingRef.current = false;
       setProjectSaving(false);
     }
-  }, [lang, projectId, projectState, reload, selectedProject, studioHost]);
+  }, [lang, projectId, projectDirtyTick, projectState, reload, removingLanguage, scope, selectedProject, studioHost]);
 
   useEffect(() => {
-    if (!navDirty) return;
+    if (!navDirty || savingNav || deleting || lastNavAttempt.current === navDirtyTick) return;
     const scheduledTick = navDirtyTick;
     const timer = setTimeout(() => {
       if (navDirtyRef.current && navDirtyTickRef.current === scheduledTick) {
@@ -1013,14 +1142,14 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [navDirty, navDirtyTick, onSaveNav]);
+  }, [navDirty, navDirtyTick, onSaveNav, savingNav, deleting]);
 
   dirtyRef.current = dirty;
   dirtyTickRef.current = dirtyTick;
   activeRef.current = active;
   onSaveRef.current = onSave;
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || saving || deleting || lastPageAttempt.current === dirtyTick) return;
     const scheduledTick = dirtyTick;
     const timer = setTimeout(() => {
       if (dirtyRef.current && activeRef.current && dirtyTickRef.current === scheduledTick) {
@@ -1028,22 +1157,26 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       }
     }, 1500);
     return () => clearTimeout(timer);
-  }, [dirty, dirtyTick, onSave]);
+  }, [dirty, dirtyTick, onSave, saving, deleting]);
 
   const changeActivePage = useCallback(
     async (nextActiveId: string | null) => {
-      if (!(await flushDirtyActive())) return;
+      if (nextActiveId && load.issues?.some((issue) => issue.pageId === nextActiveId || issue.file === nextActiveId + '.json')) return false;
+      if (!(await flushDirtyActive()) || scope !== currentScope.current || deletingRef.current) return false;
+      if (nextActiveId !== activeIdRef.current) {
+        setActive(null);
+        setActiveLoading(!!nextActiveId);
+        setSaveError(null);
+      }
       setActiveId(nextActiveId);
+      return true;
     },
-    [flushDirtyActive],
+    [flushDirtyActive, load.issues, scope],
   );
 
-  const projectDirtyRef = useRef(false);
-  projectDirtyRef.current = projectDirty;
-  const projectDirtyTickRef = useRef(0);
-  projectDirtyTickRef.current = projectDirtyTick;
   useEffect(() => {
-    if (!projectDirty) return;
+    if (!projectDirty || projectSaving || navDirty || savingNav || creating || deleting || lastProjectAttempt.current === projectDirtyTick) return;
+    if (removingLanguage && (dirty || saving)) return;
     const scheduledTick = projectDirtyTick;
     const timer = setTimeout(() => {
       if (projectDirtyRef.current && projectDirtyTickRef.current === scheduledTick) {
@@ -1051,7 +1184,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [projectDirty, projectDirtyTick, onSaveProject]);
+  }, [navDirty, savingNav, projectDirty, projectDirtyTick, onSaveProject, projectSaving, removingLanguage, dirty, saving, creating, deleting]);
 
   const onCreate = useCallback((type: 'page' | 'group' | 'link') => {
     setCreateMenuOpen(false);
@@ -1082,6 +1215,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
         title: 'Add Group',
         description: 'Create a new top-level group in the left navigation.',
         submitLabel: 'Create Group',
+        allowGroupId: true,
         initialValues: {
           title: 'Group',
         },
@@ -1100,19 +1234,43 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     };
   }, [sidebarCreateDialog]);
 
+  const addPage = useCallback(async (write: () => Promise<PageDoc>) => {
+    if (scope !== currentScope.current || creatingRef.current || deletingRef.current) return null;
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      const created = await write();
+      if (currentScope.current !== scope || created.lang !== scope.lang) return null;
+      pageListVersion.current++;
+      setLoad(current => ({
+        ...current,
+        pages: sortPagesBySlug(upsertPageInList(current.pages, created)),
+      }));
+      void changeActivePage(created.id);
+      return created;
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  }, [changeActivePage, scope]);
+
   const handleSidebarCreateSubmit = useCallback(
     async (values: NavigationItemDialogValues) => {
       if (!lang) {
         throw new Error('Select a language first.');
       }
-      if (!navDraft) {
+      if (!isConnected || !navDraft) {
         throw new Error('Navigation is not loaded yet.');
       }
 
       if (sidebarCreateDialog?.type === 'group') {
+        const id = values.groupId || slugifyGroupId(values.title);
+        if (navDraft.items.some((item) => (item.type === 'section' || item.type === 'folder') && item.id === id)) {
+          throw new Error('This group ID already exists in the current language. Choose another ID.');
+        }
         const newGroup = {
           type: 'section' as const,
-          id: slugifyGroupId(values.title),
+          id,
           title: values.title,
           children: [],
         };
@@ -1139,25 +1297,21 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
         throw new Error('Reopen the project root to continue.');
       }
 
-      const created = await studioHost.createPage(
+      const created = await addPage(() => studioHost.createPage(
         lang,
         { slug: values.slug, title: values.title || 'Untitled' },
         projectId,
         selectedProject.path,
-      );
-      void changeActivePage(created.id);
-      setLoad((current) => ({
+      ));
+      if (!created) return;
+      setNavDraft(current => current ? {
         ...current,
-        pages: upsertPageInList(current.pages, created),
-      }));
-      setNavDraft({
-        ...navDraft,
-        items: [...navDraft.items, { type: 'page', pageId: created.id }],
-      });
+        items: [...current.items, { type: 'page', pageId: created.id }],
+      } : current);
       setNavDirty(true);
       setNavDirtyTick((tick) => tick + 1);
     },
-    [changeActivePage, lang, navDraft, projectId, selectedProject, sidebarCreateDialog, studioHost],
+    [addPage, isConnected, lang, navDraft, projectId, selectedProject, sidebarCreateDialog, studioHost],
   );
 
   const createPageForNavigation = useCallback(
@@ -1166,28 +1320,20 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
         return null;
       }
 
-      const created = await studioHost.createPage(
+      return addPage(() => studioHost.createPage(
         lang,
         { slug: input.slug.trim(), title: input.title.trim() },
         projectId,
         selectedProject.path,
-      );
-
-      void changeActivePage(created.id);
-      setLoad((current) => ({
-        ...current,
-        pages: upsertPageInList(current.pages, created),
-      }));
-
-      return created;
+      ));
     },
-    [changeActivePage, lang, projectId, selectedProject, studioHost],
+    [addPage, lang, projectId, selectedProject, studioHost],
   );
 
-  const openPageSettings = useCallback((pageId: string) => {
-    void changeActivePage(pageId);
-    setRightSidebarMode('page');
-  }, [changeActivePage]);
+  const openPageSettings = useCallback(async (pageId: string) => {
+    if (!load.pages.some((page) => page.id === pageId)) return;
+    if (await changeActivePage(pageId)) setRightSidebarMode('page');
+  }, [changeActivePage, load.pages]);
 
   const toggleProjectSettings = useCallback(() => {
     setRightSidebarMode((current) => (current === 'project' ? null : 'project'));
@@ -1249,99 +1395,44 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     }
   }, [clearWorkflowResult, persistWorkflowResult, projectId, selectedProject, studioHost]);
 
-  const onDeletePage = useCallback(async () => {
-    if (!lang || !active || !selectedProject?.path) {
-      return;
-    }
-
-    const detail = active.status === 'published'
-      ? 'It will no longer appear in the next preview/build.'
-      : 'This action cannot be undone for this language.';
-    const ok = window.confirm(
-      `Delete page “${active.title}”? All navigation references in this language will be removed. ${detail}`,
-    );
-    if (!ok) {
-      return;
-    }
-
-    try {
-      const deleted: DeletePageResponse = await studioHost.deletePage(lang, active.id, projectId, selectedProject.path);
-
-      const nextPages = sortPagesBySlug(load.pages.filter((page) => page.id !== deleted.pageId));
-      const nextActive = nextPages[0] ?? null;
-      const cleanedNav = navDraft
-        ? {
-            ...navDraft,
-            items: removePageRefsFromNav(navDraft.items, deleted.pageId).items,
-          }
-        : null;
-
-      setLoad((current) => ({
-        ...current,
-        pages: nextPages,
-        nav: cleanedNav ?? current.nav,
-      }));
-      setNavDraft(cleanedNav);
-      setNavDirty(false);
-      setNavSaveError(null);
-      setActiveId(nextActive?.id ?? null);
-      setActive(nextActive);
-      setActiveLoading(false);
-      setRightSidebarMode(null);
-      setDirty(false);
-      setSaveError(null);
-      clearWorkflowResult(undefined, { clearHistory: true });
-    } catch (e: unknown) {
-      setSaveError(e instanceof Error ? e.message : 'Failed to delete page');
-    }
-  }, [active, clearWorkflowResult, lang, load.pages, navDraft, projectId, selectedProject, studioHost]);
-
   const onDeletePageById = useCallback(async (pageId: string) => {
-    if (!lang || !selectedProject?.path) {
-      return;
-    }
-
-    const target = load.pages.find((p) => p.id === pageId);
-    if (!target) {
-      return;
-    }
-
+    if (!lang || !selectedProject?.path || creatingRef.current || deletingRef.current) return;
+    const target = activeRef.current?.id === pageId ? activeRef.current : load.pages.find(page => page.id === pageId);
+    if (!target) return;
     const detail = target.status === 'published'
       ? 'It will no longer appear in the next preview/build.'
       : 'This action cannot be undone for this language.';
-    const ok = window.confirm(
+    if (!window.confirm(
       `Delete page "${target.title}"? All navigation references in this language will be removed. ${detail}`,
-    );
-    if (!ok) {
-      return;
-    }
+    )) return;
 
+    deletingRef.current = true;
+    setDeleting(true);
     try {
+      if (pendingPageSave.current && !(await pendingPageSave.current)) return;
+      // Wait for any earlier tree write, then flush the latest revision.
+      // Delete must not mark unrelated local changes as saved.
+      if (pendingNavSave.current) await pendingNavSave.current;
+      if (navDirtyRef.current && !(await onSaveNav())) return;
+      if (currentScope.current !== scope) return;
       const deleted: DeletePageResponse = await studioHost.deletePage(lang, pageId, projectId, selectedProject.path);
-
-      const nextPages = sortPagesBySlug(load.pages.filter((page) => page.id !== deleted.pageId));
+      if (currentScope.current !== scope) return;
       const cleanedNav = navDraft
-        ? {
-            ...navDraft,
-            items: removePageRefsFromNav(navDraft.items, deleted.pageId).items,
-          }
+        ? { ...navDraft, items: removePageRefsFromNav(navDraft.items, deleted.pageId).items }
         : null;
-
-      setLoad((current) => ({
+      pageListVersion.current++;
+      setNavDirtyTick(tick => tick + 1);
+      setLoad(current => ({
         ...current,
-        pages: nextPages,
+        pages: current.pages.filter(page => page.id !== deleted.pageId),
         nav: cleanedNav ?? current.nav,
       }));
       setNavDraft(cleanedNav);
-      setNavDirty(false);
       setNavSaveError(null);
-
-      // Only switch active page if the deleted page was active
       if (activeIdRef.current === deleted.pageId) {
-        const nextActive = nextPages[0] ?? null;
+        const nextActive = sortPagesBySlug(load.pages.filter(page => page.id !== deleted.pageId))[0] ?? null;
         setActiveId(nextActive?.id ?? null);
-        setActive(nextActive);
-        setActiveLoading(false);
+        setActive(null);
         setRightSidebarMode(null);
         setDirty(false);
         setSaveError(null);
@@ -1349,80 +1440,31 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       clearWorkflowResult(undefined, { clearHistory: true });
     } catch (e: unknown) {
       setSaveError(e instanceof Error ? e.message : 'Failed to delete page');
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
     }
-  }, [clearWorkflowResult, lang, load.pages, navDraft, projectId, selectedProject, studioHost]);
+  }, [clearWorkflowResult, lang, load.pages, navDraft, onSaveNav, projectId, scope, selectedProject, studioHost]);
 
-  const onApprovePageById = useCallback(async (pageId: string) => {
-    if (!lang || !selectedProject?.path) {
-      return;
-    }
+  const changePageStatus = useCallback(async (pageId: string, action: PageStatus | 'approve') => {
+    if (pendingPageSave.current && !(await pendingPageSave.current)) return;
+    if (scope !== currentScope.current || deletingRef.current) return;
+    const target = activeIdRef.current === pageId
+      ? activeRef.current
+      : load.pages.find(page => page.id === pageId);
+    if (!target || target.id !== pageId || target.status === action) return;
 
-    const target = load.pages.find((p) => p.id === pageId);
-    if (!target?.review?.required || target.review.approvedAt) {
-      return;
-    }
-
-    try {
-      const updated = {
-        ...target,
-        status: 'published' as const,
-        review: { ...target.review, approvedAt: new Date().toISOString() },
-        updatedAt: new Date().toISOString(),
-      };
-      const saved = await studioHost.savePage(lang, updated, projectId, selectedProject.path);
-      setLoad((current) => ({
-        ...current,
-        pages: current.pages.map((p) => (p.id === pageId ? saved : p)),
-      }));
-      if (activeIdRef.current === pageId) {
-        setActive(saved);
-      }
-    } catch (e: unknown) {
-      setSaveError(e instanceof Error ? e.message : 'Failed to approve page');
-    }
-  }, [lang, load.pages, projectId, selectedProject, studioHost]);
-
-  const onSetPageStatusById = useCallback(async (pageId: string, nextStatus: PageStatus) => {
-    if (!lang || !selectedProject?.path) {
-      return;
-    }
-
-    const target = load.pages.find((p) => p.id === pageId);
-    if (!target || target.status === nextStatus) {
-      return;
-    }
-
-    if (nextStatus === 'published' && target.review?.required && !target.review.approvedAt) {
+    if (action === 'published' && target.review?.required && !target.review.approvedAt) {
       window.alert('This page requires an explicit review approval before it can be published.');
       return;
     }
-    if (nextStatus === 'published') {
-      const ok = window.confirm(
-        'Publishing makes this page visible in the next reader build, search index, llms.txt, and MCP artifacts. Continue?',
-      );
-      if (!ok) return;
-    }
-    if (target.status === 'published') {
-      const ok = window.confirm('Moving this page out of published will remove it from the next public build. Continue?');
-      if (!ok) return;
-    }
-
-    try {
-      const fullPage = activeIdRef.current === pageId && active ? active : await studioHost.getPage(lang, pageId, projectId, selectedProject.path);
-      const updated = { ...fullPage, status: nextStatus, updatedAt: new Date().toISOString() };
-      const saved = await studioHost.savePage(lang, updated, projectId, selectedProject.path);
-      setLoad((current) => ({
-        ...current,
-        pages: current.pages.map((p) => (p.id === pageId ? saved : p)),
-      }));
-      if (activeIdRef.current === pageId) {
-        setActive(saved);
-        setDirty(false);
-      }
-    } catch (e: unknown) {
-      setSaveError(e instanceof Error ? e.message : 'Failed to update page status');
-    }
-  }, [active, lang, load.pages, projectId, selectedProject, studioHost]);
+    if (action === 'published' && !window.confirm(
+      'Publishing makes this page visible in the next reader build, search index, llms.txt, and MCP artifacts. Continue?',
+    )) return;
+    if (target.status === 'published' && action !== 'approve' &&
+        !window.confirm('Moving this page out of published will remove it from the next public build. Continue?')) return;
+    await onSave(target, action);
+  }, [load.pages, onSave, scope]);
 
   const onDuplicatePageById = useCallback(async (pageId: string) => {
     if (!lang || !selectedProject?.path) {
@@ -1435,44 +1477,36 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
     }
 
     try {
-      const fullPage = activeIdRef.current === pageId && active ? active : await studioHost.getPage(lang, pageId, projectId, selectedProject.path);
-      const nextTitle = `${fullPage.title} Copy`;
-      const nextSlug = createCopySlug(fullPage.slug, load.pages);
-      const nextPageId = derivePageIdFromSlug(nextSlug);
-      const duplicated: PageDoc = {
-        ...fullPage,
-        id: nextPageId,
-        slug: nextSlug,
-        title: nextTitle,
-        status: 'draft',
-        review: undefined,
-        updatedAt: new Date().toISOString(),
-      };
-      const saved = await studioHost.savePage(lang, duplicated, projectId, selectedProject.path);
-      const nextPages = sortPagesBySlug([...load.pages, saved]);
-      const nextNav = navDraft
-        ? (() => {
-            const inserted = insertPageAfterSource(navDraft.items, pageId, saved.id);
-            return {
-              ...navDraft,
-              items: inserted.inserted ? inserted.items : [...navDraft.items, { type: 'page' as const, pageId: saved.id }],
-            };
-          })()
-        : navDraft;
-
-      setLoad((current) => ({
-        ...current,
-        pages: nextPages,
-        nav: nextNav ?? current.nav,
-      }));
-      setNavDraft(nextNav);
+      const saved = await addPage(async () => {
+        const fullPage = activeRef.current?.id === pageId
+          ? activeRef.current
+          : await studioHost.getPage(lang, pageId, projectId, selectedProject.path);
+        const slug = createCopySlug(fullPage.slug, load.pages);
+        return studioHost.savePage(lang, {
+          ...fullPage,
+          id: derivePageIdFromSlug(slug),
+          slug,
+          title: `${fullPage.title} Copy`,
+          status: 'draft',
+          review: undefined,
+          updatedAt: new Date().toISOString(),
+        }, projectId, selectedProject.path);
+      });
+      if (!saved) return;
+      setNavDraft(current => {
+        if (!current) return null;
+        const inserted = insertPageAfterSource(current.items, pageId, saved.id);
+        return {
+          ...current,
+          items: inserted.inserted ? inserted.items : [...current.items, { type: 'page', pageId: saved.id }],
+        };
+      });
       setNavDirty(true);
       setNavDirtyTick((tick) => tick + 1);
-      void changeActivePage(saved.id);
     } catch (e: unknown) {
       setSaveError(e instanceof Error ? e.message : 'Failed to duplicate page');
     }
-  }, [active, changeActivePage, lang, load.pages, navDraft, projectId, selectedProject, studioHost]);
+  }, [addPage, lang, load.pages, projectId, selectedProject, studioHost]);
 
 
   const runBuild = useCallback(async () => {
@@ -1535,11 +1569,13 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
   const handleLanguageChange = useCallback(
     async (value: string) => {
       const nextLang = value as DocsLang;
-      if (!(await flushDirtyActive())) return;
+      if (nextLang === lang || languageChangeBlocked || !(await flushDirtyActive())) return;
+      if (navDirtyRef.current || savingNavRef.current || projectDirtyRef.current || projectSavingRef.current ||
+          creatingRef.current || deletingRef.current) return;
       pendingLanguagePageSlugRef.current = activeRef.current?.slug ?? null;
-      setLang((current) => (current === nextLang ? current : nextLang));
+      setLang(nextLang);
     },
-    [flushDirtyActive],
+    [flushDirtyActive, lang, languageChangeBlocked],
   );
 
   const handleDesktopMenuAction = useCallback(
@@ -1825,6 +1861,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
             aria-label={rightSidebarMode === 'project' ? 'Close Project Settings' : 'Open Project Settings'}
             aria-pressed={rightSidebarMode === 'project'}
             title={rightSidebarMode === 'project' ? 'Hide Project Settings' : 'Show Project Settings'}
+            disabled={!projectState}
             data-testid="studio-open-project-settings-button"
           >
             <Settings className="size-4" />
@@ -1836,7 +1873,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
       <main className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Column: File Tree */}
         {leftSidebarOpen && (
-          <aside className="flex min-h-0 w-64 shrink-0 flex-col border-r border-fd-border bg-fd-card" data-testid="studio-pages-sidebar">
+          <aside inert={lockDocument} className="flex min-h-0 w-64 shrink-0 flex-col border-r border-fd-border bg-fd-card" data-testid="studio-pages-sidebar">
             <div className="h-10 flex items-center justify-between border-b border-fd-border px-4 shrink-0">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="text-xs font-semibold tracking-wider text-fd-muted-foreground">PAGES</span>
@@ -1870,11 +1907,12 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
                   type="button"
                   className="w-6 h-6 p-0 bg-black dark:bg-slate-100 text-white dark:text-black hover:opacity-80"
                   onClick={() => setCreateMenuOpen(!createMenuOpen)}
+                  disabled={!isConnected || !navDraft || creating}
                   data-testid="studio-create-menu-trigger"
                 >
                   <Plus className="size-4" />
                 </Button>
-                {createMenuOpen && (
+                {createMenuOpen && isConnected && navDraft && (
                   <div className="absolute right-0 top-full mt-1 w-40 rounded-lg border border-fd-border bg-fd-popover p-1 shadow-md z-50">
                     <button
                       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-fd-muted"
@@ -1992,6 +2030,19 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
                 </div>
               ) : visibleNavDraft ? (
                 <div className="space-y-2">
+                  {load.issues?.length ? (
+                    <div role="alert" className="rounded-lg border border-fd-border p-2 text-xs wrap-anywhere">
+                      <p>Repair these files to edit them. Other pages are still available.</p>
+                      <ul className="mt-1">
+                        {load.issues.map((issue) => (
+                          <li key={issue.file}>
+                            {issue.file} · {issue.reason === 'json' ? 'Invalid JSON' :
+                              issue.reason === 'metadata' ? 'Invalid page metadata' : 'Unreadable content'}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   {validation.errors.length || validation.warnings.length ? (
                     <div className="rounded-lg border border-fd-border bg-fd-background p-2 text-xs">
                       {validation.errors.map((m) => (
@@ -2008,6 +2059,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
                   ) : null}
                   <NavigationComposer
                     nav={visibleNavDraft}
+                    allowTopLevelGroupIds={currentTheme?.id === 'classic-docs'}
                     pages={filteredPages}
                     activePageId={activeId}
                     onSelectPage={(id) => {
@@ -2017,9 +2069,9 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
                     onOpenPageSettings={openPageSettings}
                     onCreatePage={createPageForNavigation}
                     onDeletePage={(id) => void onDeletePageById(id)}
-                    onApprovePage={(id) => void onApprovePageById(id)}
+                    onApprovePage={(id) => void changePageStatus(id, 'approve')}
                     onDuplicatePage={(id) => void onDuplicatePageById(id)}
-                    onSetPageStatus={(id, nextStatus) => void onSetPageStatusById(id, nextStatus)}
+                    onSetPageStatus={(id, nextStatus) => void changePageStatus(id, nextStatus)}
                     onChange={(next) => {
                       setNavDraft((current) => {
                         if (!current || !activeStudioTopNavGroupId) {
@@ -2041,7 +2093,9 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
               <Select value={lang ?? ''} onValueChange={handleLanguageChange}>
                 <SelectTrigger
                   className="h-11 w-full rounded-xl px-3 text-sm"
-                  disabled={!projectState}
+                  disabled={!projectState || languageChangeBlocked}
+                  title={load.loading ? 'Loading navigation...' : languageChangeBlocked
+                    ? 'Save navigation and project settings before switching languages.' : undefined}
                   data-testid="studio-language-switcher"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -2073,14 +2127,14 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
             <span className="text-xs font-semibold text-fd-foreground">{title}</span>
             {active?.review?.required ? (
               <Badge variant="secondary" className="ml-2">
-                {status === 'published' ? 'Reviewed' : 'Review Required'}
+                {active.review.approvedAt ? 'Reviewed' : 'Review Required'}
               </Badge>
             ) : null}
             {activeLoading ? <Loader2 className="ml-2 size-3 animate-spin text-fd-muted-foreground" /> : null}
           </div>
 
           {/* Editor Area */}
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div inert={lockDocument} className="min-h-0 flex-1 overflow-hidden">
             <div className="h-full overflow-auto p-6 lg:p-8 xl:p-12">
               <div className="min-h-full">
                 {workflowError ? (
@@ -2189,9 +2243,29 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
                     </div>
                   </div>
                 ) : null}
+                {saveError ? (
+                  <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {saveError}
+                    {dirty && active && !saving ? (
+                      <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={() => void onSave(active)}>
+                        Retry save
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {navSaveError ? (
                   <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                     {navSaveError}
+                    {navDirty && load.nav && !savingNav ? (
+                      <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={() => {
+                        setNavDraft(load.nav);
+                        setNavDirty(false);
+                        setNavDirtyTick(tick => tick + 1);
+                        setNavSaveError(null);
+                      }}>
+                        Discard unsaved navigation
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
                 {workflowSuccess ? (
@@ -2347,7 +2421,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
 
         {/* Right Column: Contextual Settings */}
         {rightSidebarMode ? (
-          <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l border-fd-border bg-fd-card" data-testid="studio-settings-sidebar">
+          <aside inert={deleting || (lockDocument && rightSidebarMode === 'page')} className="flex min-h-0 w-80 shrink-0 flex-col border-l border-fd-border bg-fd-card" data-testid="studio-settings-sidebar">
             <div className="flex h-10 items-center justify-between border-b border-fd-border px-4 shrink-0">
               <div className="text-xs font-semibold tracking-wider text-fd-muted-foreground">
                 {rightSidebarMode === 'project' ? 'PROJECT SETTINGS' : 'PAGE SETTINGS'}
@@ -2369,7 +2443,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
               page={active}
               project={projectState}
               navGroupOptions={topLevelNavGroups}
-              onDeletePage={() => void onDeletePage()}
+              onDeletePage={() => { if (active) void onDeletePageById(active.id); }}
               onSetReviewApproval={(approved) => {
                 setActive((current) => {
                   if (!current?.review?.required) {
@@ -2388,11 +2462,9 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
                 setDirty(true);
                 setDirtyTick((tick) => tick + 1);
               }}
-              onProjectChange={(patch) => {
-                setProjectState((current) => (current ? applyProjectPatch(current, patch) : current));
-                setProjectDirty(true);
-                setProjectDirtyTick((tick) => tick + 1);
-              }}
+              onProjectChange={changeProjectSettings}
+              projectSaveError={projectSaveError}
+              onUndoTopNavigation={undoTopNavigation}
               onChange={(patch) => {
                 setActive((current) =>
                   applyPagePatch(
@@ -2453,7 +2525,7 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
               </>
             )}
           </div>
-          <div className="flex items-center gap-1" data-testid="studio-save-status">
+          <div className="flex items-center gap-1" data-testid="studio-save-status" title={navSaveError ?? projectSaveError ?? saveError ?? undefined}>
             <Save className="size-3" />
             {workflowBusy
               ? `${workflowBusyLabel} in progress${workflowElapsedLabel ? ` (${workflowElapsedLabel})` : ''}`
@@ -2495,11 +2567,9 @@ export function LocalStudioApp({ bootContext, host }: LocalStudioAppProps) {
               onDeletePage={() => {}}
               onSetReviewApproval={() => {}}
               onChange={() => {}}
-              onProjectChange={(patch) => {
-                setProjectState((current) => (current ? applyProjectPatch(current, patch) : current));
-                setProjectDirty(true);
-                setProjectDirtyTick((tick) => tick + 1);
-              }}
+              onProjectChange={changeProjectSettings}
+              projectSaveError={projectSaveError}
+              onUndoTopNavigation={undoTopNavigation}
             />
           }
           runtimeMode={bootContext.mode}

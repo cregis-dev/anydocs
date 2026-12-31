@@ -21,7 +21,10 @@ const CONTENT_FIRST_THEME_CAPABILITIES: ProjectThemeCapabilities = {
 };
 
 const THEME_CAPABILITY_REGISTRY: Record<string, ProjectThemeCapabilities> = {
-  'classic-docs': CONTENT_FIRST_THEME_CAPABILITIES,
+  'classic-docs': {
+    ...CONTENT_FIRST_THEME_CAPABILITIES,
+    navigation: { topNav: true, topNavGroupSwitching: true },
+  },
   'blueprint-review': CONTENT_FIRST_THEME_CAPABILITIES,
   'atlas-docs': {
     supportedBlockTypes: [...SHARED_THEME_BLOCK_TYPES],

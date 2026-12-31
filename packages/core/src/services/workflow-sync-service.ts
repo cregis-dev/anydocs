@@ -151,7 +151,7 @@ async function loadProjectContractForWorkflowSync(
     'Create anydocs.config.json in the canonical project root before syncing the workflow contract.',
   );
   const rawConfig = await readProjectConfigForWorkflowSync(configPath);
-  const config = validateProjectConfig(rawConfig);
+  const config = validateProjectConfig(rawConfig, { legacyTopNav: 'read' });
   if (projectId && config.projectId !== projectId) {
     throw new ValidationError(
       `Project configuration at "${configPath}" declares projectId "${config.projectId}" but the requested project is "${projectId}".`,

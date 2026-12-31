@@ -99,6 +99,20 @@ async function resolveSourcePayload(contract: ProjectContract, source: ApiSource
   return JSON.parse(await readFile(targetPath, 'utf8')) as unknown;
 }
 
+// Search destinations and the Reader must agree on aliases, including explicit "-en" suffixes.
+export function getApiSourceRouteSlug(source: Pick<ApiSourceDoc, 'id' | 'runtime'>): string {
+  const routeBase = source.runtime?.routeBase?.trim();
+  if (routeBase) {
+    const normalized = routeBase.replace(/\/+$/, '');
+    const slug = normalized.split('/').filter(Boolean).at(-1);
+    if (slug) {
+      return slug;
+    }
+  }
+
+  return source.id.endsWith('-en') ? source.id.slice(0, -3) : source.id;
+}
+
 function normalizeRouteBase(source: ApiSourceDoc): string {
   if (source.runtime?.routeBase) {
     return source.runtime.routeBase.startsWith('/') ? source.runtime.routeBase : `/${source.runtime.routeBase}`;
@@ -731,16 +745,32 @@ export function buildDocArtifact(source: ApiSourceDoc, spec: Record<string, unkn
 }
 
 /** 加载所有 published API source 并解析为 doc artifact（供搜索索引等下游复用）。 */
-export async function loadPublishedOpenApiDocs(contract: ProjectContract): Promise<OpenApiDocArtifact[]> {
+export async function loadPublishedOpenApiDocs(
+  contract: ProjectContract,
+  options: {
+    readerRoutes?: boolean;
+    lang?: ApiSourceDoc['lang'];
+    remoteSources?: Map<string, ApiSourceDoc>;
+    localOnly?: boolean;
+  } = {},
+): Promise<OpenApiDocArtifact[]> {
   const repository = createNodeApiSourceRepository(contract.paths.projectRoot);
-  const publishedSources = await listApiSources(repository, { status: 'published' });
+  const publishedSources = await listApiSources(repository, { status: 'published', lang: options.lang });
   const docs: OpenApiDocArtifact[] = [];
   for (const source of publishedSources) {
+    if (source.source.kind === 'url') {
+      options.remoteSources?.set(source.id, source);
+      if (options.localOnly) continue;
+    }
     const rawSpec = await resolveSourcePayload(contract, source);
     if (!isRecord(rawSpec)) {
       continue;
     }
-    docs.push(buildDocArtifact(source, rawSpec));
+    const routed = options.readerRoutes ? {
+      ...source,
+      runtime: { ...source.runtime, routeBase: `/${source.lang}/reference/${getApiSourceRouteSlug(source)}` },
+    } : source;
+    docs.push(buildDocArtifact(routed, rawSpec));
   }
   return docs;
 }

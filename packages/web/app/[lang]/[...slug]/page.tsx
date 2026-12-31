@@ -36,7 +36,7 @@ import type { DocsLang } from "@/lib/docs/types";
 import { buildBreadcrumbsByPageId, findNextPrevPageIds } from "@/lib/docs/nav";
 import {
   extractTocFromMarkdown,
-  normalizeMarkdownForRendering,
+  readerPageMarkdown,
 } from "@/lib/docs/markdown";
 import {
   extractTocFromDocContent,
@@ -176,32 +176,6 @@ function getBlueprintNonRedundantTags(tags: string[] | undefined, crumbs: string
   });
 }
 
-function stripLeadingTitleHeading(markdown: string, title: string) {
-  const lines = markdown.split("\n");
-  let index = 0;
-
-  while (index < lines.length && lines[index]?.trim() === "") {
-    index += 1;
-  }
-
-  const firstLine = lines[index]?.trim();
-  if (!firstLine) {
-    return markdown;
-  }
-
-  const expectedHeading = `# ${title.trim()}`;
-  if (firstLine !== expectedHeading) {
-    return markdown;
-  }
-
-  index += 1;
-  while (index < lines.length && lines[index]?.trim() === "") {
-    index += 1;
-  }
-
-  return lines.slice(index).join("\n");
-}
-
 export default async function Page({
   params,
 }: {
@@ -274,29 +248,35 @@ export default async function Page({
   const isAtlasTheme = siteTheme.id === ATLAS_DOCS_THEME_ID;
   const isBlueprintReviewTheme = siteTheme.id === BLUEPRINT_REVIEW_THEME_ID;
   const classicMarkdownClassName =
-    "prose-p:my-3 prose-p:text-[15px] prose-p:leading-7 prose-li:text-[15px] prose-li:leading-7 prose-h2:mb-3 prose-h2:mt-10 prose-h3:mb-2 prose-h3:mt-7 prose-table:mt-6 prose-code:rounded-sm prose-code:bg-[color:var(--classic-muted)] prose-pre:rounded-lg prose-pre:border-[color:var(--docs-divider,var(--fd-border))] prose-pre:bg-[#171717] prose-pre:shadow-none prose-blockquote:border-l-2 prose-blockquote:border-[color:var(--docs-divider,var(--fd-border))] prose-blockquote:pl-4 prose-blockquote:text-[15px] prose-blockquote:leading-7 [&_pre_code]:block [&_pre_code]:px-4 [&_pre_code]:py-3.5 [&_pre_code]:text-[13px] [&_pre_code]:leading-6 [&_table]:w-full [&_table]:rounded-none [&_table]:border-x-0 [&_table]:border-y [&_table]:border-[color:var(--docs-divider,var(--fd-border))] [&_th]:border-x-0 [&_th]:bg-transparent [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-[12px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.08em] [&_th]:text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))] [&_td]:border-x-0 [&_td]:px-3 [&_td]:py-2.5 [&_td]:text-[14px] [&_td]:leading-6 [&_hr]:my-10 [&_img]:rounded-lg [&_img]:shadow-none";
-  const markdown = normalizeMarkdownForRendering(
-    stripLeadingTitleHeading(page.render?.markdown ?? "", page.title),
-  );
+    "prose-p:my-3 prose-p:text-[15px] prose-p:leading-7 prose-li:text-[15px] prose-li:leading-7 prose-h2:mb-3 prose-h2:mt-10 prose-h3:mb-2 prose-h3:mt-7 prose-table:mt-6 prose-code:rounded-sm prose-code:bg-[color:var(--classic-muted)] prose-pre:rounded-lg prose-pre:border-[color:var(--docs-divider,var(--fd-border))] prose-pre:bg-[#171717] prose-pre:shadow-none prose-blockquote:border-l-2 prose-blockquote:border-[color:var(--docs-divider,var(--fd-border))] prose-blockquote:pl-4 prose-blockquote:text-[15px] prose-blockquote:leading-7 [&_pre_code]:block [&_pre_code]:px-4 [&_pre_code]:py-3.5 [&_pre_code]:text-[13px] [&_pre_code]:leading-6 [&_td]:text-[14px] [&_hr]:my-10 [&_img]:rounded-lg [&_img]:shadow-none";
   const docContent = getRenderableDocContent(page.content, page.title);
+  // A null source is the old Markdown-only path. A failed conversion of
+  // structured content must never expose its possibly stale derived copy.
+  const markdownOnly = page.content == null;
+  const markdown = markdownOnly
+    ? readerPageMarkdown(page.render?.markdown ?? "", page.title)
+    : "";
   const readerImages = docContent?.blocks.some((block) => block.type === "image")
     ? await loadReaderImages(
         (await loadStudioProjectContract(source.projectId, source.customPath)).paths.projectRoot,
         docContent,
       )
     : undefined;
-  const hasUnsupportedLegacyContent = !docContent && Boolean(page.content);
-  const toc = docContent ? extractTocFromDocContent(docContent) : extractTocFromMarkdown(markdown);
-  const effectiveToc = toc;
+  const unavailableMessage = !docContent && !markdownOnly
+    ? getDocsUiCopy(lang).common.contentUnavailable
+    : undefined;
+  const effectiveToc = docContent
+    ? extractTocFromDocContent(docContent)
+    : unavailableMessage ? [] : extractTocFromMarkdown(markdown);
   const hasBlueprintToc = effectiveToc.length > 0;
-  const crumbs = buildBreadcrumbsByPageId(nav).get(page.id) ?? [];
+  const crumbs = buildBreadcrumbsByPageId(nav, isClassicTheme ? pages : undefined).get(page.id) ?? [];
   const showBreadcrumbs = crumbs.length > 0;
   const { prev, next } = findNextPrevPageIds(nav.items, page.id);
   const prevPage = prev ? (pages.find((p) => p.id === prev) ?? null) : null;
   const nextPage = next ? (pages.find((p) => p.id === next) ?? null) : null;
 
   const metadata = page.metadata ?? {};
-  const blueprintCopy = getDocsUiCopy(lang).blueprint;
+  const { common, blueprint: blueprintCopy } = getDocsUiCopy(lang);
   const owner = formatBlueprintValue(metadata.owner ?? metadata.author);
   const reviewer = formatBlueprintValue(metadata.reviewer);
   const reviewState = formatBlueprintValue(metadata["review-state"]);
@@ -517,7 +497,7 @@ export default async function Page({
                       docContent={docContent}
                       readerImages={readerImages}
                       markdown={markdown}
-                      hasUnsupportedLegacyContent={hasUnsupportedLegacyContent}
+                      unavailableMessage={unavailableMessage}
                       markdownClassName="prose-p:my-3 prose-p:text-[16px] prose-p:leading-7 prose-li:text-[16px] prose-li:leading-7 prose-h2:mb-4 prose-h2:mt-10 prose-h3:mb-3 prose-h3:mt-8 prose-table:mt-6"
                     />
                   </div>
@@ -538,7 +518,8 @@ export default async function Page({
     <div
       className={cn(
         "flex min-w-0",
-        isClassicTheme && "bg-[color:var(--classic-background)]",
+        // Keep the article on the same grid line even on pages without a TOC.
+        isClassicTheme && "bg-[color:var(--classic-background)] lg:grid lg:grid-cols-[minmax(0,1fr)_220px]",
         isAtlasTheme && "bg-[color:var(--atlas-body-background)]",
       )}
     >
@@ -557,7 +538,8 @@ export default async function Page({
           )}
         >
           {showBreadcrumbs ? (
-            <div
+            <nav
+              aria-label={common.breadcrumb}
               className={cn(
                 "mb-8 text-[14px] leading-5 text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]",
                 isClassicTheme && "mb-7 text-[12px] leading-5 tracking-[0.02em]",
@@ -565,18 +547,20 @@ export default async function Page({
                   "mb-8 text-[11px] font-medium uppercase tracking-[0.08em] text-[color:color-mix(in_srgb,var(--docs-body-copy-subtle,var(--fd-muted-foreground))_88%,white)]",
               )}
             >
-              <span className="inline-flex max-w-full items-center gap-2">
+              <ol className="m-0 inline-flex max-w-full list-none flex-wrap items-center gap-2 p-0">
                 {crumbs.map((c, i) => (
-                  <span
+                  <li
                     key={`${c}-${i}`}
-                    className="inline-flex items-center gap-2"
+                    className="inline-flex min-w-0 max-w-full items-center gap-2"
                   >
                     <span className="truncate">{c}</span>
-                    {i < crumbs.length - 1 ? <span>›</span> : null}
-                  </span>
+                    {i < crumbs.length - 1 ? (
+                      <span aria-hidden="true" className="shrink-0 text-[20px] font-medium leading-5">›</span>
+                    ) : null}
+                  </li>
                 ))}
-              </span>
-            </div>
+              </ol>
+            </nav>
           ) : null}
 
           <header
@@ -615,7 +599,7 @@ export default async function Page({
             docContent={docContent}
             readerImages={readerImages}
             markdown={markdown}
-            hasUnsupportedLegacyContent={hasUnsupportedLegacyContent}
+            unavailableMessage={unavailableMessage}
             markdownClassName={cn(
               isClassicTheme &&
                 classicMarkdownClassName,
@@ -646,7 +630,7 @@ export default async function Page({
                 {isClassicTheme ? (
                   <>
                     <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                      Previous
+                      {common.previousPage}
                     </span>
                     <span className="text-[14px] font-medium leading-6 text-fd-foreground">← {prevPage.title}</span>
                   </>
@@ -657,7 +641,7 @@ export default async function Page({
                     </span>
                     <span className="min-w-0">
                       <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                        Prev
+                        {lang === 'en' ? 'Prev' : common.previousPage}
                       </span>
                       <span className="mt-0.5 block truncate text-[14px] font-semibold leading-6 text-fd-foreground">
                         {prevPage.title}
@@ -685,7 +669,7 @@ export default async function Page({
                 {isClassicTheme ? (
                   <>
                     <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                      Next
+                      {common.nextPage}
                     </span>
                     <span className="text-[14px] font-medium leading-6 text-fd-foreground">{nextPage.title} →</span>
                   </>
@@ -693,7 +677,7 @@ export default async function Page({
                   <>
                     <span className="min-w-0">
                       <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
-                        Next
+                        {common.nextPage}
                       </span>
                       <span className="mt-0.5 block truncate text-[14px] font-semibold leading-6 text-fd-foreground">
                         {nextPage.title}
@@ -719,7 +703,7 @@ export default async function Page({
           toc={effectiveToc}
           className={cn(
             isClassicTheme &&
-              "sticky top-[88px] self-start w-[220px] shrink-0 border-l-0 bg-transparent px-0 py-5 lg:-ml-2",
+              "sticky top-[88px] h-fit self-start w-[220px] shrink-0 border-l-0 bg-transparent px-0 py-5",
             isAtlasTheme &&
               "sticky top-[120px] self-start w-[248px] shrink-0 border-l-0 bg-transparent px-0 py-8 lg:-ml-2",
           )}

@@ -93,6 +93,7 @@ export type DocsRuntimeMode = 'export' | 'preview';
 type BaseBridgeOptions = {
   projectRoot: string;
   outputRoot?: string;
+  previewSearchRoot?: string;
   stdio?: 'pipe' | 'inherit';
 };
 
@@ -128,6 +129,8 @@ function createRuntimeEnv(mode: DocsRuntimeMode, options: BaseBridgeOptions): No
     ANYDOCS_DOCS_RUNTIME: mode,
     ANYDOCS_DOCS_PROJECT_ROOT: options.projectRoot,
     ...(options.outputRoot ? { ANYDOCS_DOCS_OUTPUT_ROOT: options.outputRoot } : {}),
+    ...(mode === 'preview' && options.previewSearchRoot
+      ? { ANYDOCS_PREVIEW_SEARCH_ROOT: options.previewSearchRoot } : {}),
     ANYDOCS_DISABLE_STUDIO: '1',
   };
 }

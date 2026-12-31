@@ -3,7 +3,8 @@ import path from 'node:path';
 
 import { NextRequest, NextResponse } from 'next/server';
 
-import { resolveRequestDocsSource } from '@/lib/docs/data';
+import { getCliDocsRuntimeMode, resolveRequestDocsSource } from '@/lib/docs/data';
+import { previewSearch } from '@/lib/docs/preview-search';
 import { getProjectBuildRoot } from '@/lib/docs/fs';
 import { isDocsLang, SUPPORTED_DOCS_LANGUAGES, type DocsLang } from '@/lib/docs/types';
 
@@ -23,11 +24,12 @@ export async function GET(request: NextRequest) {
       {
         error: `Invalid lang. Expected one of: ${SUPPORTED_DOCS_LANGUAGES.join(', ')}.`,
       },
-      { status: 400 },
+      { status: 400, headers: { 'Cache-Control': 'private, no-store' } },
     );
   }
 
   const source = await resolveRequestDocsSource();
+  if (getCliDocsRuntimeMode() === 'preview') return previewSearch(source, lang, 'v1');
   const buildRoot = await getProjectBuildRoot(source.projectId, source.customPath);
   const searchIndexPath = path.join(buildRoot, `search-index.${lang}.json`);
 
@@ -36,16 +38,15 @@ export async function GET(request: NextRequest) {
     return new NextResponse(content, {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        // Allow browser/proxy caching so the client-side `cache: 'force-cache'`
-        // fetch actually hits the HTTP cache on subsequent page loads.
-        'Cache-Control': 'public, max-age=300, must-revalidate',
+        // A cookie can select another project at this same URL.
+        'Cache-Control': 'private, no-store',
       },
     });
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
       return NextResponse.json(buildEmptySearchIndex(lang), {
         headers: {
-          'Cache-Control': 'public, max-age=60',
+          'Cache-Control': 'private, no-store',
         },
       });
     }

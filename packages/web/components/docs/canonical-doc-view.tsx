@@ -5,8 +5,10 @@ import type { CalloutTone, DocBlock, DocContentV1, InlineNode, ListItem, TextMar
 
 import { contentLinkTargetProps } from '@/components/docs/content-link-target';
 import { DOC_READER_ROOT_CLASSNAME } from '@/components/docs/doc-reader-classnames';
+import { ReaderImage as ZoomableImage } from '@/components/docs/reader-image';
+import { ReaderTable } from '@/components/docs/reader-table';
 import { MermaidViewer } from '@/components/docs/mermaid-viewer';
-import { createHeadingIdGenerator } from '@/lib/docs/markdown';
+import { createHeadingIdGenerator, headingText, isDocumentDestination } from '@anydocs/core/reader';
 import type { ReaderImage, ReaderImages } from '@/lib/docs/reader-images';
 import { cn } from '@/lib/utils';
 
@@ -46,9 +48,11 @@ function renderInline(nodes: InlineNode[], keyPrefix: string): ReactNode[] {
       return renderTextNode(node, key);
     }
 
+    const label = node.children.map((child, childIndex) => renderTextNode(child, `${key}-${childIndex + 1}`));
+    if (!isDocumentDestination(node.href)) return <span key={key}>{label}</span>;
     return (
       <a key={key} href={node.href} title={node.title} {...contentLinkTargetProps(node.href)}>
-        {node.children.map((child, childIndex) => renderTextNode(child, `${key}-${childIndex + 1}`))}
+        {label}
       </a>
     );
   });
@@ -189,10 +193,7 @@ function renderBlock(
     case 'paragraph':
       return <p key={key}>{renderInline(block.children, key)}</p>;
     case 'heading': {
-      const title = block.children
-        .map((node) => (node.type === 'text' ? node.text : node.children.map((child) => child.text).join('')))
-        .join('')
-        .trim();
+      const title = headingText(block.children);
       const id = nextHeadingId(title);
       if (block.level === 1) return <h1 key={key} id={id}>{renderInline(block.children, key)}</h1>;
       if (block.level === 2) return <h2 key={key} id={id}>{renderInline(block.children, key)}</h2>;
@@ -234,53 +235,36 @@ function renderBlock(
           </div>
         </div>
       );
-    case 'table':
+    case 'table': {
+      const firstDataRow = block.rows.findIndex((row) => row.cells.some((cell) => !cell.header));
+      const headerCount = firstDataRow < 0 ? block.rows.length : firstDataRow;
+      const rows = block.rows.map((row, rowIndex) => (
+        <tr key={row.id ?? `${key}-row-${rowIndex}`}>
+          {row.cells.map((cell, cellIndex) => {
+            const cellKey = cell.id ?? `${key}-cell-${rowIndex}-${cellIndex}`;
+            const body = renderInline(cell.children, cellKey);
+            return cell.header
+              ? <th key={cellKey} scope={rowIndex < headerCount ? 'col' : 'row'}>{body}</th>
+              : <td key={cellKey}>{body}</td>;
+          })}
+        </tr>
+      ));
       return (
-        <table key={key}>
-          <tbody>
-            {block.rows.map((row, rowIndex) => (
-              <tr key={row.id ?? `${key}-row-${rowIndex + 1}`}>
-                {row.cells.map((cell, cellIndex) =>
-                  cell.header ? (
-                    <th key={cell.id ?? `${key}-cell-${rowIndex + 1}-${cellIndex + 1}`}>
-                      {renderInline(cell.children, `${key}-cell-${rowIndex + 1}-${cellIndex + 1}`)}
-                    </th>
-                  ) : (
-                    <td key={cell.id ?? `${key}-cell-${rowIndex + 1}-${cellIndex + 1}`}>
-                      {renderInline(cell.children, `${key}-cell-${rowIndex + 1}-${cellIndex + 1}`)}
-                    </td>
-                  ),
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ReaderTable key={key}>
+          {headerCount > 0 && <thead>{rows.slice(0, headerCount)}</thead>}
+          <tbody>{rows.slice(headerCount)}</tbody>
+        </ReaderTable>
       );
+    }
     case 'image':
       return (
         <figure key={key} className="my-6 space-y-3">
-          {image ? (
-            <a href={block.src}
-              aria-label={block.alt?.trim() || block.title?.trim() || 'Original image'}
-              {...contentLinkTargetProps(block.src)}>
-              <picture>
-                {image.preview && <source srcSet={image.preview} type="image/webp" />}
-                <img src={block.src}
-                  alt={block.alt ?? ''}
-                  title={block.title}
-                  width={block.width ?? image.width}
-                  height={block.height ?? (block.width ? Math.round(block.width * image.height / image.width) : image.height)}
-                  loading={priority ? 'eager' : 'lazy'}
-                  fetchPriority={priority ? 'high' : undefined}
-                  decoding={priority ? undefined : 'async'}
-                  style={{ height: 'auto', maxWidth: '100%' }} />
-              </picture>
-            </a>
-          ) : (
-            <img src={block.src} alt={block.alt ?? ''} title={block.title} width={block.width} height={block.height} />
-          )}
+          <ZoomableImage
+            src={block.src} alt={block.alt} title={block.title}
+            width={block.width} height={block.height} image={image} priority={priority}
+          />
           {block.caption && block.caption.length > 0 ? (
-            <figcaption className="text-sm leading-6 text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
+            <figcaption className="text-center text-sm leading-6 text-[color:var(--docs-body-copy-subtle,var(--fd-muted-foreground))]">
               {renderInline(block.caption, `${key}-caption`)}
             </figcaption>
           ) : null}

@@ -1,10 +1,10 @@
 import path from 'node:path';
 
+import { resolvePageBody } from '../publishing/page-body.ts';
 import { ValidationError } from '../errors/validation-error.ts';
 import { createNodeDocsRepository, loadPage } from '../fs/index.ts';
 import type {
   DocsLang,
-  PageDoc,
   PageRender,
   PageReview,
   PageStatus,
@@ -15,7 +15,6 @@ import {
   createMarkdownYooptaContent,
   normalizeDocContent,
   renderPageContent,
-  validateDocContentV1,
   yooptaToDocContent,
 } from '../utils/index.ts';
 import type {
@@ -302,30 +301,7 @@ function cloneWithGeneratedIds(value: unknown, prefix: string, counter: { value:
   return next;
 }
 
-function appendRenderedText(existing: string, appended: string): string {
-  const parts = [existing.trim(), appended.trim()].filter(Boolean);
-  return parts.join('\n\n');
-}
-
-function normalizeToDocContent(value: unknown): DocContentV1 {
-  const canonical = validateDocContentV1(value);
-  if (canonical.ok) {
-    return normalizeDocContent(value as DocContentV1);
-  }
-
-  return normalizeDocContent(yooptaToDocContent(value));
-}
-
-function deriveExistingRender(page: PageDoc<unknown>): PageRender {
-  const rendered = renderPageContent(page.content);
-  return {
-    markdown: typeof page.render?.markdown === 'string' ? page.render.markdown : rendered.markdown,
-    plainText: typeof page.render?.plainText === 'string' ? page.render.plainText : rendered.plainText,
-  };
-}
-
-function appendDocContent(existingContent: unknown, appendedContent: DocContentV1): DocContentV1 {
-  const existing = normalizeToDocContent(existingContent);
+function appendDocContent(existing: DocContentV1, appendedContent: DocContentV1): DocContentV1 {
   const appendedBlocks = appendedContent.blocks.map((block, index) =>
     cloneWithGeneratedIds(block, `appended-block-${existing.blocks.length + index + 1}`, { value: 1 }) as DocBlock,
   );
@@ -450,12 +426,32 @@ export async function updatePageFromMarkdown(
   };
 
   if (operation === 'append') {
-    const existingRender = deriveExistingRender(existingPage);
-    patch.content = appendDocContent(existingPage.content, conversion.content);
-    patch.render = {
-      markdown: appendRenderedText(existingRender.markdown ?? '', conversion.render.markdown ?? ''),
-      plainText: appendRenderedText(existingRender.plainText ?? '', conversion.render.plainText ?? ''),
-    };
+    const body = resolvePageBody(existingPage);
+    if (body.kind === 'unavailable') {
+      throw new ValidationError('Page content is unavailable for append.', {
+        entity: 'page-doc', rule: 'page-append-requires-readable-content',
+        remediation: 'Repair the stored body before appending Markdown.',
+        metadata: { pageId: input.pageId },
+      });
+    }
+    const existing = normalizeDocContent(body.kind === 'markdown'
+      ? yooptaToDocContent(createMarkdownYooptaContent(body.markdown))
+      : body.content);
+    patch.content = appendDocContent(existing, conversion.content);
+    patch.render = renderPageContent(patch.content);
+
+    // Some clients include the page title only in the render. Preserve this
+    // convention when the rest matches the authoritative body exactly. Never
+    // concatenate an unverified persisted snapshot into the new document.
+    const before = renderPageContent(existing);
+    const withTitle = (title: string, text?: string) => [title, text].filter(Boolean).join('\n\n');
+    const title = patch.title ?? existingPage.title;
+    if (existingPage.render?.markdown === withTitle('# ' + existingPage.title, before.markdown)) {
+      patch.render.markdown = withTitle('# ' + title, patch.render.markdown);
+    }
+    if (existingPage.render?.plainText === withTitle(existingPage.title, before.plainText)) {
+      patch.render.plainText = withTitle(title, patch.render.plainText);
+    }
   } else {
     patch.content = conversion.content;
     patch.render = conversion.render;

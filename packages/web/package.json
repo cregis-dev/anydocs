@@ -13,13 +13,14 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:e2e": "pnpm --filter @anydocs/editor build && playwright test",
+    "test:reader": "playwright test --config playwright.reader.config.ts",
     "test:e2e:p0": "pnpm --filter @anydocs/editor build && playwright test --grep @p0",
     "test:e2e:p1": "pnpm --filter @anydocs/editor build && playwright test --grep \"@p0|@p1\"",
     "test:api": "pnpm --filter @anydocs/editor build && playwright test tests/e2e/studio-local-api.spec.ts",
     "test": "pnpm --filter @anydocs/editor build && playwright test",
     "test:ui": "pnpm --filter @anydocs/editor build && playwright test --ui",
     "test:p0": "pnpm --filter @anydocs/editor build && playwright test --grep @p0",
-    "test:unit": "pnpm --filter @anydocs/core build && pnpm --filter @anydocs/editor build && node --experimental-strip-types --test --test-concurrency=1 lib/docs/*.test.ts lib/editor-host/*.test.ts lib/runtime/*.test.ts lib/studio/server/*.test.ts components/studio/hosts/*.test.ts components/studio/*.test.ts tests/atlas-nav.test.ts tests/ask-ai.test.ts tests/blueprint-review.test.ts"
+    "test:unit": "pnpm --filter @anydocs/core build && pnpm --filter @anydocs/editor build && node --experimental-strip-types --test --test-concurrency=1 lib/docs/*.test.ts lib/editor-host/*.test.ts lib/runtime/*.test.ts lib/studio/server/*.test.ts components/studio/hosts/*.test.ts components/studio/*.test.ts tests/atlas-nav.test.ts tests/ask-ai.test.ts tests/blueprint-review.test.ts tests/canonical-reader.test.ts tests/toc-active.test.ts tests/doc-reader-classnames.test.ts tests/nav.test.ts tests/classic-nav.test.ts tests/search.test.ts tests/markdown.test.ts"
   },
   "dependencies": {
     "@anydocs/core": "workspace:*",

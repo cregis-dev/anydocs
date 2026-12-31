@@ -23,7 +23,7 @@ export function resolveActiveTocId({
   if (candidates.length === 0) return null;
 
   const isAtPageBottom =
-    scrollY + viewportHeight >= scrollHeight - PAGE_BOTTOM_THRESHOLD_PX;
+    scrollY > 0 && scrollY + viewportHeight >= scrollHeight - PAGE_BOTTOM_THRESHOLD_PX;
 
   if (isAtPageBottom) {
     return candidates.at(-1)?.id ?? null;

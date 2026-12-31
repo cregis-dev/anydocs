@@ -52,6 +52,7 @@ function moveInArray<T>(arr: T[], from: number, to: number) {
 
 export function NavigationComposer({
   nav,
+  allowTopLevelGroupIds = false,
   pages,
   activePageId,
   onSelectPage,
@@ -64,6 +65,7 @@ export function NavigationComposer({
   onSetPageStatus,
 }: {
   nav: NavigationDoc;
+  allowTopLevelGroupIds?: boolean;
   pages: PageDoc[];
   activePageId: string | null;
   onSelectPage: (pageId: string) => void;
@@ -166,9 +168,13 @@ export function NavigationComposer({
     }
 
     if (dialog.type === 'rename-group') {
+      const group = getNode(nav, dialog.path);
       return {
         kind: 'group' as const,
         title: 'Rename Group',
+        // Existing IDs may already be referenced by other languages or links.
+        allowGroupId: allowTopLevelGroupIds && dialog.path.length === 1 &&
+          (group?.type === 'section' || group?.type === 'folder') && !group.id,
         description: 'Update the display title for this navigation group.',
         submitLabel: 'Save',
         initialValues: {
@@ -187,7 +193,7 @@ export function NavigationComposer({
         href: dialog.href,
       },
     };
-  }, [dialog]);
+  }, [allowTopLevelGroupIds, dialog, nav]);
 
   const handleDialogSubmit = async (values: NavigationItemDialogValues) => {
     if (!dialog) {
@@ -227,9 +233,14 @@ export function NavigationComposer({
     }
 
     if (dialog.type === 'rename-group') {
-      updateAt(dialog.path, (node) =>
-        node.type === 'section' || node.type === 'folder' ? { ...node, title: values.title } : node,
-      );
+      const id = values.groupId;
+      if (id && nav.items.some((item) => (item.type === 'section' || item.type === 'folder') && item.id === id)) {
+        throw new Error('This group ID already exists in the current language. Choose another ID.');
+      }
+      updateAt(dialog.path, (node) => {
+        if (node.type !== 'section' && node.type !== 'folder') return node;
+        return { ...node, title: values.title, ...(id && !node.id ? { id } : {}) };
+      });
       return;
     }
 

@@ -9,9 +9,23 @@ export type DocsUiCopy = {
     documentationNavigation: string;
     navigationDialogDescription: string;
     categoryFallback: string;
+    filterTable: string;
+    clearFilter: string;
+    noMatchingRows: string;
+    previewImage: string;
+    closePreview: string;
+    zoomImage: string;
+    imageUnavailable: string;
+    contentUnavailable: string;
+    breadcrumb: string;
+    previousPage: string;
+    nextPage: string;
   };
   sidebar: {
     navigationLabel: string;
+    expandGroup: string;
+    collapseGroup: string;
+    topNavigation: string;
     homeLabel: string;
     searchTriggerLabel: string;
     searchPlaceholder: string;
@@ -21,6 +35,8 @@ export type DocsUiCopy = {
     dialogTitle: string;
     dialogDescription: string;
     startTyping: string;
+    recent: string;
+    clearHistory: string;
     pagesLabel: string;
     sectionsLabel: string;
     contentLabel: string;
@@ -94,9 +110,23 @@ const SIMPLIFIED_CHINESE_UI_COPY: DocsUiCopy = {
     documentationNavigation: "文档导航",
     navigationDialogDescription: "浏览文档页面、搜索内容，并切换语言。",
     categoryFallback: "更多主题",
+    filterTable: "搜索表格",
+    clearFilter: "清除筛选",
+    noMatchingRows: "没有匹配的行",
+    previewImage: "预览图片",
+    closePreview: "关闭预览",
+    zoomImage: "放大图片",
+    imageUnavailable: "原图暂时无法加载",
+    contentUnavailable: "此页内容暂时无法显示，请联系文档维护者。",
+    breadcrumb: "页面路径",
+    previousPage: "上一页",
+    nextPage: "下一页",
   },
   sidebar: {
     navigationLabel: "文档导航",
+    expandGroup: "展开",
+    collapseGroup: "收起",
+    topNavigation: "顶部导航",
     homeLabel: "文档首页",
     searchTriggerLabel: "搜索文档",
     searchPlaceholder: "查找页面、章节或关键词",
@@ -105,7 +135,9 @@ const SIMPLIFIED_CHINESE_UI_COPY: DocsUiCopy = {
   search: {
     dialogTitle: "搜索文档",
     dialogDescription: "搜索页面标题、章节标题和正文内容。",
-    startTyping: "输入关键词，搜索页面、章节或正文内容。",
+    startTyping: "输入关键词搜索...",
+    recent: "最近搜索",
+    clearHistory: "清除记录",
     pagesLabel: "页面",
     sectionsLabel: "章节",
     contentLabel: "正文",
@@ -154,7 +186,7 @@ const SIMPLIFIED_CHINESE_UI_COPY: DocsUiCopy = {
     eyebrow: "经典文档",
     title: "先从定义结构的页面开始阅读",
     description:
-      "左侧目录保留完整的信息结构，这里只前置最值得先读的页面和主要分类入口。",
+      "从下方页面开始阅读，或打开目录查看全部文档。",
     searchLabel: "快速搜索",
     quickStartTitle: "开始阅读",
     quickStartDescription: "先读这些页面，能最快建立对整套文档的认识。",
@@ -181,9 +213,23 @@ const TRADITIONAL_CHINESE_UI_COPY: DocsUiCopy = {
     documentationNavigation: "文檔導航",
     navigationDialogDescription: "瀏覽文檔頁面、搜尋內容，並切換語言。",
     categoryFallback: "更多主題",
+    filterTable: "搜尋表格",
+    clearFilter: "清除篩選",
+    noMatchingRows: "沒有符合的資料列",
+    previewImage: "預覽圖片",
+    closePreview: "關閉預覽",
+    zoomImage: "放大圖片",
+    imageUnavailable: "原圖暫時無法載入",
+    contentUnavailable: "此頁內容暫時無法顯示，請聯絡文檔維護者。",
+    breadcrumb: "頁面路徑",
+    previousPage: "上一頁",
+    nextPage: "下一頁",
   },
   sidebar: {
     navigationLabel: "文檔導航",
+    expandGroup: "展開",
+    collapseGroup: "收起",
+    topNavigation: "頂部導航",
     homeLabel: "文檔首頁",
     searchTriggerLabel: "搜尋文檔",
     searchPlaceholder: "查找頁面、章節或關鍵詞",
@@ -192,7 +238,9 @@ const TRADITIONAL_CHINESE_UI_COPY: DocsUiCopy = {
   search: {
     dialogTitle: "搜尋文檔",
     dialogDescription: "搜尋頁面標題、章節標題和正文內容。",
-    startTyping: "輸入關鍵詞，搜尋頁面、章節或正文內容。",
+    startTyping: "輸入關鍵詞搜尋...",
+    recent: "最近搜尋",
+    clearHistory: "清除記錄",
     pagesLabel: "頁面",
     sectionsLabel: "章節",
     contentLabel: "正文",
@@ -241,7 +289,7 @@ const TRADITIONAL_CHINESE_UI_COPY: DocsUiCopy = {
     eyebrow: "經典文檔",
     title: "先從定義結構的頁面開始閱讀",
     description:
-      "左側目錄保留完整的資訊結構，這裡只前置最值得先讀的頁面和主要分類入口。",
+      "從下方頁面開始閱讀，或打開目錄查看全部文檔。",
     searchLabel: "快速搜尋",
     quickStartTitle: "開始閱讀",
     quickStartDescription: "先讀這些頁面，能最快建立對整套文檔的認識。",
@@ -270,9 +318,23 @@ const DOCS_UI_COPY: Record<DocsLang, DocsUiCopy> = {
       navigationDialogDescription:
         "Browse documentation pages, search the docs, and switch languages.",
       categoryFallback: "More topics",
+      filterTable: "Search table",
+      clearFilter: "Clear filter",
+      noMatchingRows: "No matching rows",
+      previewImage: "Preview image",
+      closePreview: "Close preview",
+      zoomImage: "Zoom image",
+      imageUnavailable: "Original image unavailable",
+      contentUnavailable: "This page is unavailable. Please contact the documentation team.",
+      breadcrumb: "Breadcrumb",
+      previousPage: "Previous",
+      nextPage: "Next",
     },
     sidebar: {
       navigationLabel: "Documentation navigation",
+      expandGroup: "Expand",
+      collapseGroup: "Collapse",
+      topNavigation: "Top navigation",
       homeLabel: "Docs Home",
       searchTriggerLabel: "Search docs",
       searchPlaceholder: "Find pages, sections, or keywords",
@@ -282,7 +344,9 @@ const DOCS_UI_COPY: Record<DocsLang, DocsUiCopy> = {
       dialogTitle: "Search docs",
       dialogDescription:
         "Search page titles, section headings, and page content.",
-      startTyping: "Start typing to search pages, sections, or keywords.",
+      startTyping: "Type a keyword to search...",
+      recent: "Recent searches",
+      clearHistory: "Clear history",
       pagesLabel: "Pages",
       sectionsLabel: "Sections",
       contentLabel: "Content",
@@ -331,7 +395,7 @@ const DOCS_UI_COPY: Record<DocsLang, DocsUiCopy> = {
       eyebrow: "Classic docs",
       title: "Start with the pages that define the structure",
       description:
-        "Use the sidebar for the full table of contents, or begin here with the key sections and a short reading path.",
+        "Start with the pages below or open the navigation to browse all documents.",
       searchLabel: "Quick search",
       quickStartTitle: "Start reading",
       quickStartDescription:

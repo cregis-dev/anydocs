@@ -1,3 +1,4 @@
+import { isTopNavDestination } from '../utils/reader-links.ts';
 import { ValidationError } from '../errors/validation-error.ts';
 import {
   SUPPORTED_DOCS_CODE_THEMES,
@@ -421,7 +422,11 @@ function validatePageTemplate(input: unknown, index: number): ProjectPageTemplat
   return template;
 }
 
-function validateTopNavItem(input: unknown, index: number): ProjectSiteTopNavItem {
+// Read existing configurations without rewriting them. Writes may retain a
+// saved legacy URL under its original id, but cannot introduce a new one.
+type ProjectValidationOptions = { legacyTopNav?: 'read' | readonly ProjectSiteTopNavItem[] };
+
+function validateTopNavItem(input: unknown, index: number, options: ProjectValidationOptions): ProjectSiteTopNavItem {
   if (!isRecord(input)) {
     throw makeValidationError(
       'site-navigation-top-nav-item-object',
@@ -476,6 +481,16 @@ function validateTopNavItem(input: unknown, index: number): ProjectSiteTopNavIte
     );
   }
 
+  const { legacyTopNav } = options;
+  if (!isTopNavDestination(href.trim()) && legacyTopNav !== 'read' &&
+      !legacyTopNav?.some((old) => old.type === 'external' && old.id === id.trim() && old.href === href.trim())) {
+    throw makeValidationError(
+      'site-navigation-top-nav-href',
+      'Use a valid HTTP(S) URL or a site path starting with a single slash for top navigation.',
+      { index, itemId: id.trim() },
+    );
+  }
+
   if (input.openInNewTab != null && typeof input.openInNewTab !== 'boolean') {
     throw makeValidationError(
       'site-navigation-top-nav-open-in-new-tab',
@@ -493,7 +508,7 @@ function validateTopNavItem(input: unknown, index: number): ProjectSiteTopNavIte
   };
 }
 
-export function validateProjectConfig(input: unknown): ProjectConfig {
+export function validateProjectConfig(input: unknown, options: ProjectValidationOptions = {}): ProjectConfig {
   if (!isRecord(input)) {
     throw makeValidationError(
       'config-must-be-object',
@@ -767,7 +782,7 @@ export function validateProjectConfig(input: unknown): ProjectConfig {
     );
   }
 
-  const topNav = rawTopNav?.map((item, index) => validateTopNavItem(item, index)) ?? [];
+  const topNav = rawTopNav?.map((item, index) => validateTopNavItem(item, index, options)) ?? [];
   const topNavIds = new Set<string>();
   for (const item of topNav) {
     if (topNavIds.has(item.id)) {

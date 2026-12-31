@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHeadingIdGenerator as createPublishedId } from '@anydocs/core';
 import assert from 'node:assert/strict';
 
 import { extractTocFromMarkdown, injectHeadingIds, normalizeMarkdownForRendering } from '../lib/docs/markdown.ts';
@@ -106,4 +107,38 @@ test('injectHeadingIds uses the same deduplicated heading ids as the toc extract
 ### <a id="请求参数-2"></a>请求参数
 `.trim(),
   );
+});
+
+test('explicit suffix headings stay unique and match the published search anchors', () => {
+  for (const headings of [['支付', '支付', '支付-2'], ['支付', '支付-2', '支付']]) {
+    const ids = extractTocFromMarkdown(headings.map((title) => '## ' + title).join('\n')).map((item) => item.id);
+    assert.deepEqual(ids, headings.map(createPublishedId()));
+    assert.equal(new Set(ids).size, headings.length);
+  }
+});
+
+test('normalization leaves table breaks for the GFM parser and code literals intact', () => {
+  const markdown = '| a | b |\n| --- | --- |\n| ETH<BR/>USDT | `<br>` |';
+  assert.equal(normalizeMarkdownForRendering(markdown), markdown);
+});
+
+test('GFM heading text excludes markup, destinations and fenced examples without changing existing ids', () => {
+  const md = [
+    '## wallet_id', '## foo**bar**', '### [Get API](https://example.org) `key`',
+    '~~~md', '## wallet_id', '~~~', 'wallet_id', '---', '### 中文**标题**', '##### Other',
+  ].join('\n');
+  const ids = ['walletid', 'foobar', 'get-api-key', 'walletid-2', '中文标题'];
+  assert.deepEqual(extractTocFromMarkdown(md).map((item) => item.id), ids);
+  const withIds = injectHeadingIds(md);
+  assert.deepEqual(Array.from(withIds.matchAll(/<a id="([^"]+)"/g), ([, id]) => id), ids);
+  assert.ok(withIds.includes('~~~md\n## wallet_id\n~~~'));
+});
+
+test('Markdown breaks use visible TOC text and keep their original IDs', () => {
+  const md = ['## Line<br>break', '## Normal <BR/> **title**', '## Literal `<br>`'].join('\n');
+  assert.deepEqual(extractTocFromMarkdown(md), [
+    { depth: 2, title: 'Line break', id: 'linebrbreak' },
+    { depth: 2, title: 'Normal title', id: 'normal-br-title' },
+    { depth: 2, title: 'Literal <br>', id: 'literal-br' },
+  ]);
 });

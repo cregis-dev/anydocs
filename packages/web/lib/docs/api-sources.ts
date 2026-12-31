@@ -3,7 +3,7 @@ import 'server-only';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 
-import { createNodeApiSourceRepository, listApiSources, loadApiSource, type ApiSourceDoc } from '@anydocs/core';
+import { createNodeApiSourceRepository, getApiSourceRouteSlug, listApiSources, loadApiSource, type ApiSourceDoc } from '@anydocs/core';
 
 import { loadStudioProjectContract } from '@/lib/docs/fs';
 import type { DocsLang } from '@/lib/docs/types';
@@ -20,18 +20,7 @@ export async function getPublishedApiSources(lang: DocsLang, projectId: string =
   });
 }
 
-export function getApiSourceRouteSlug(source: Pick<ApiSourceDoc, 'id' | 'runtime'>): string {
-  const routeBase = source.runtime?.routeBase?.trim();
-  if (routeBase) {
-    const normalized = routeBase.replace(/\/+$/, '');
-    const slug = normalized.split('/').filter(Boolean).at(-1);
-    if (slug) {
-      return slug;
-    }
-  }
-
-  return source.id.endsWith('-en') ? source.id.slice(0, -3) : source.id;
-}
+export { getApiSourceRouteSlug };
 
 export async function getPublishedApiSourceByRouteSlug(
   lang: DocsLang,

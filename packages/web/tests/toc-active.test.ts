@@ -3,6 +3,13 @@ import test from 'node:test';
 
 import { resolveActiveTocId } from '../components/docs/toc-active.ts';
 
+test('a page that cannot scroll starts on the first heading', () => {
+  assert.equal(resolveActiveTocId({
+    candidates: [{ id: 'intro', top: 240 }, { id: 'last', top: 490 }],
+    scrollY: 0, viewportHeight: 900, scrollHeight: 900,
+  }), 'intro');
+});
+
 test('resolveActiveTocId selects the last heading at the bottom of short pages', () => {
   const active = resolveActiveTocId({
     candidates: [

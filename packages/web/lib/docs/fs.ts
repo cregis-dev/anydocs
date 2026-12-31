@@ -2,6 +2,7 @@ import 'server-only';
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { cache } from 'react';
 
 import {
   createNodeApiSourceRepository,
@@ -19,29 +20,26 @@ import {
   loadPage as loadPageFromRepository,
   normalizeSlug,
   saveApiSource as saveApiSourceToRepository,
-  saveNavigation as saveNavigationToRepository,
+  saveProjectNavigation,
   savePage as savePageToRepository,
-  validateDocContentV1,
   ValidationError,
   query as queryAuditLogInService,
   rollback as rollbackAuditInService,
   type AuditEntry,
   type AuditQuery,
   type AuditQueryResult,
-  // `yooptaToDocContent` + `assertValidYooptaContentValue` stay in the
-  // dep graph for the Story 7.3 lazy-migration path — pages still on
-  // disk in legacy Yoopta shape are converted forward on read. The
-  // forward converter (`docContentToYoopta`) is gone — every save now
-  // emits canonical DocContentV1 verbatim.
-  yooptaToDocContent,
-  assertValidYooptaContentValue,
+  filterPublishedPages,
+  isPageApprovedForPublication,
+  listEditablePages,
+  saveEditablePage,
+  toEditablePage,
   type ApiSourceDoc,
   type PageDoc as CorePageDoc,
   type ProjectConfig,
   type ProjectSiteTopNavItem,
   updateProjectConfig,
 } from '@anydocs/core';
-import type { DocContentV1 } from '@anydocs/core/content';
+import { projectReaderMetadata } from '@/lib/docs/canonical-reader';
 import type { DocsLang, NavigationDoc, PageDoc } from '@/lib/docs/types';
 
 export const runtime = 'nodejs';
@@ -96,11 +94,16 @@ function resolveWorkspaceRoot(config: StudioConfig, customPath?: string): string
   return config.projectsRoot ? path.join(config.projectsRoot, customPath) : customPath;
 }
 
+// A single Reader render loads navigation, metadata and the article. The
+// project contract checks every language's files. Deduplicate it within that
+// React server render only, so the next live request still reads disk.
+const readProjectContract = cache(loadProjectContract);
+
 async function resolveCanonicalProject(projectId: string = DEFAULT_PROJECT_ID, customPath?: string) {
   const config = await loadConfig();
   const workspaceRoot = resolveWorkspaceRoot(config, customPath);
   const resolvedProjectId = customPath ? undefined : projectId || undefined;
-  const contract = await loadProjectContract(workspaceRoot, resolvedProjectId);
+  const contract = await readProjectContract(workspaceRoot, resolvedProjectId);
 
   if (contract.ok) {
     return contract.value;
@@ -156,62 +159,6 @@ function derivePageIdFromSlug(slug: string): string {
   return safe || fallback;
 }
 
-function assertValidStoredPageContent(value: unknown): void {
-  const canonical = validateDocContentV1(value);
-  if (canonical.ok) {
-    return;
-  }
-
-  // Story 7.3: legacy on-disk pages still in Yoopta shape are migrated
-  // forward on read (see `toStudioPageDoc`). The Yoopta-shape branch
-  // here is the validator that gates that migration — if the content is
-  // neither DocContentV1 nor legacy Yoopta, the page is rejected so we
-  // never silently lose data.
-  assertValidYooptaContentValue(value);
-}
-
-function toStudioPageDoc(page: CorePageDoc<unknown>): PageDoc {
-  // Story 7.3 cutover: editor + storage are both DocContentV1 now. The
-  // happy path is "disk is already DocContentV1; pass through". The
-  // legacy branch handles pages saved by the old Yoopta-backed Studio
-  // — convert them forward via `yooptaToDocContent` exactly once on
-  // read; the next save writes DocContentV1 so the migration is
-  // permanent for that page.
-  const canonical = validateDocContentV1(page.content);
-  if (canonical.ok) {
-    return { ...page, content: page.content as DocContentV1 } as PageDoc;
-  }
-  // Story 7.3 review M1: defensive re-validation on the migration branch.
-  // `assertValidStoredPageContent` already gates the load path so the
-  // input here is known-valid Yoopta; but if `yooptaToDocContent` ever
-  // produces malformed DocContentV1 (missing `version: 1`, unknown block
-  // type, etc.) we want a typed error rather than silently handing junk
-  // to the editor.
-  const migrated = yooptaToDocContent(page.content);
-  const validated = validateDocContentV1(migrated);
-  if (!validated.ok) {
-    throw new ValidationError(
-      `Lazy migration of legacy Yoopta-shape page '${page.id ?? '<unknown>'}' produced invalid DocContentV1. ` +
-      `This indicates a bug in @anydocs/core's yoopta-to-doc-content adapter; please file an issue with the offending page id. ` +
-      `Validation failure at ${validated.path}: ${validated.error}`,
-      {
-        entity: 'page-content',
-        rule: 'doc-content-v1-migration',
-        remediation: 'Inspect the offending page JSON on disk and report the converter regression to @anydocs/core maintainers.',
-        metadata: { pageId: page.id ?? null, path: validated.path, error: validated.error },
-      },
-    );
-  }
-  return { ...page, content: migrated } as PageDoc;
-}
-
-function toStoredPageDoc(page: PageDoc): CorePageDoc<unknown> {
-  // After Story 7.3, the editor emits canonical DocContentV1 directly;
-  // no forward conversion on write is required. The repository
-  // serializes the page as-is.
-  return { ...page, content: page.content };
-}
-
 // 根据文件夹名称获取完整项目路径
 export async function getProjectPathByFolderName(folderName: string): Promise<string> {
   const config = await loadConfig();
@@ -245,26 +192,16 @@ export async function loadNavigation(lang: DocsLang, projectId: string = '', cus
 }
 
 export async function saveNavigation(lang: DocsLang, nav: NavigationDoc, projectId: string = '', customPath?: string) {
-  const repository = await getDocsRepository(projectId, customPath);
-  const contract = await resolveCanonicalProject(projectId || DEFAULT_PROJECT_ID, customPath);
-  const pages = await listPagesInRepository(repository, lang, {
-    validateContent: assertValidStoredPageContent,
-  });
-  const requiredTopLevelGroupIds = (contract.config.site.navigation?.topNav ?? [])
-    .filter((item): item is Extract<ProjectSiteTopNavItem, { type: 'nav-group' }> => item.type === 'nav-group')
-    .map((item) => item.groupId);
-  return saveNavigationToRepository(repository, lang, nav, {
-    existingPageIds: pages.map((page) => page.id),
-    requiredTopLevelGroupIds,
-  });
+  const { config, paths } = await resolveCanonicalProject(projectId || DEFAULT_PROJECT_ID, customPath);
+  return saveProjectNavigation(createNodeDocsRepository(paths.projectRoot), lang, nav, config);
+}
+
+export async function listStudioPages(lang: DocsLang, projectId: string = '', customPath?: string) {
+  return listEditablePages(await getDocsRepository(projectId, customPath), lang);
 }
 
 export async function listPages(lang: DocsLang, projectId: string = '', customPath?: string): Promise<PageDoc[]> {
-  const pages = await listPagesInRepository(await getDocsRepository(projectId, customPath), lang, {
-    validateContent: assertValidStoredPageContent,
-  });
-
-  return pages.map((page) => toStudioPageDoc(page));
+  return (await listStudioPages(lang, projectId, customPath)).pages;
 }
 
 export async function listPublishedPagesRaw(
@@ -272,17 +209,14 @@ export async function listPublishedPagesRaw(
   projectId: string = '',
   customPath?: string,
 ): Promise<CorePageDoc<unknown>[]> {
-  return listPagesInRepository(await getDocsRepository(projectId, customPath), lang, {
-    validateContent: assertValidStoredPageContent,
-  });
+  const { config, paths } = await resolveCanonicalProject(projectId || DEFAULT_PROJECT_ID, customPath);
+  const pages = await listPagesInRepository(createNodeDocsRepository(paths.projectRoot), lang);
+  return filterPublishedPages(pages).map(page => projectReaderMetadata(page, config));
 }
 
 export async function loadPage(lang: DocsLang, pageId: string, projectId: string = '', customPath?: string): Promise<PageDoc | null> {
-  const page = await loadPageFromRepository(await getDocsRepository(projectId, customPath), lang, pageId, {
-    validateContent: assertValidStoredPageContent,
-  });
-
-  return page ? toStudioPageDoc(page) : null;
+  const page = await loadPageFromRepository(await getDocsRepository(projectId, customPath), lang, pageId);
+  return page ? toEditablePage(page) : null;
 }
 
 export async function loadPublishedPageRaw(
@@ -291,22 +225,13 @@ export async function loadPublishedPageRaw(
   projectId: string = '',
   customPath?: string,
 ): Promise<CorePageDoc<unknown> | null> {
-  return loadPageFromRepository(await getDocsRepository(projectId, customPath), lang, pageId, {
-    validateContent: assertValidStoredPageContent,
-  });
+  const { config, paths } = await resolveCanonicalProject(projectId || DEFAULT_PROJECT_ID, customPath);
+  const page = await loadPageFromRepository(createNodeDocsRepository(paths.projectRoot), lang, pageId);
+  return page && isPageApprovedForPublication(page) ? projectReaderMetadata(page, config) : null;
 }
 
 export async function savePage(lang: DocsLang, page: PageDoc, projectId: string = '', customPath?: string) {
-  const saved = await savePageToRepository(
-    await getDocsRepository(projectId, customPath),
-    lang,
-    toStoredPageDoc(page),
-    {
-      validateContent: assertValidStoredPageContent,
-    },
-  );
-
-  return toStudioPageDoc(saved);
+  return saveEditablePage(await getDocsRepository(projectId, customPath), lang, page);
 }
 
 export async function deletePage(lang: DocsLang, pageId: string, projectId: string = '', customPath?: string) {
@@ -356,10 +281,7 @@ export async function createPage(
         plainText: title,
       },
     },
-    {
-      validateContent: assertValidStoredPageContent,
-    },
-  ).then((page) => toStudioPageDoc(page));
+  ).then(toEditablePage);
 }
 
 export async function updateStudioProjectSettings(
@@ -483,11 +405,8 @@ export async function replaceStudioApiSources(
 }
 
 export async function findPageBySlug(lang: DocsLang, slug: string, projectId: string = '', customPath?: string): Promise<PageDoc | null> {
-  const page = await findPageBySlugInRepository(await getDocsRepository(projectId, customPath), lang, slug, {
-    validateContent: assertValidStoredPageContent,
-  });
-
-  return page ? toStudioPageDoc(page) : null;
+  const page = await findPageBySlugInRepository(await getDocsRepository(projectId, customPath), lang, slug);
+  return page ? toEditablePage(page) : null;
 }
 
 export async function findPublishedPageBySlugRaw(
@@ -496,9 +415,8 @@ export async function findPublishedPageBySlugRaw(
   projectId: string = '',
   customPath?: string,
 ): Promise<CorePageDoc<unknown> | null> {
-  return findPageBySlugInRepository(await getDocsRepository(projectId, customPath), lang, slug, {
-    validateContent: assertValidStoredPageContent,
-  });
+  const pages = await listPublishedPagesRaw(lang, projectId, customPath);
+  return pages.find((page) => page.slug === normalizeSlug(slug)) ?? null;
 }
 
 export { normalizeSlug };
@@ -543,7 +461,7 @@ export async function rollbackAuditEntry(
     // the rejection.
     applyRollback: async (snapshot, original) => {
       if (original.target.resourceKind === 'page' && isPageDocSnapshot(snapshot)) {
-        await savePage(snapshot.lang as DocsLang, snapshot, projectId, customPath);
+        await savePage(snapshot.lang as DocsLang, toEditablePage(snapshot), projectId, customPath);
         return;
       }
       throw new ValidationError('Rollback content re-apply is not supported for this entry yet.', {

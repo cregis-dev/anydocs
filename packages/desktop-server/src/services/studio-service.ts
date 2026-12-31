@@ -14,18 +14,19 @@ import {
   initializeApiSourceRepository,
   initializeProject,
   listApiSources,
-  listPages,
+  listEditablePages,
+  saveEditablePage,
+  toEditablePage,
   loadNavigation,
   loadPage,
   loadProjectContract,
   normalizeSlug,
   saveApiSource,
-  saveNavigation,
+  saveProjectNavigation,
   savePage,
   updateProjectConfig,
   ValidationError,
   validateDocContentV1,
-  yooptaToDocContent,
   type ApiSourceDoc,
   type ApiSourceRepository,
   type BuildWorkflowResult,
@@ -174,13 +175,6 @@ function toStudioPageDoc(page: PageDoc<unknown>): PageDoc {
   return {
     ...page,
     content: canonical.ok ? docContentToYoopta(page.content as Parameters<typeof docContentToYoopta>[0]) : page.content,
-  };
-}
-
-function toStoredPageDoc(page: PageDoc): PageDoc<unknown> {
-  return {
-    ...page,
-    content: yooptaToDocContent(page.content),
   };
 }
 
@@ -479,10 +473,9 @@ export async function getPages(
   lang: DocsLang,
   scope: StudioProjectScope = {},
   defaultProjectRoot?: string,
-): Promise<{ pages: PageDoc[] }> {
-  return {
-    pages: (await listPages(await getDocsRepository(scope, defaultProjectRoot), lang)).map((page) => toStudioPageDoc(page)),
-  };
+) {
+  const result = await listEditablePages(await getDocsRepository(scope, defaultProjectRoot), lang);
+  return { ...result, pages: result.pages.map(toStudioPageDoc) };
 }
 
 export async function getPage(
@@ -496,7 +489,7 @@ export async function getPage(
     throw new Error(`Page "${pageId}" not found.`);
   }
 
-  return toStudioPageDoc(page);
+  return toStudioPageDoc(toEditablePage(page));
 }
 
 export async function putPage(
@@ -505,7 +498,7 @@ export async function putPage(
   scope: StudioProjectScope = {},
   defaultProjectRoot?: string,
 ): Promise<PageDoc> {
-  const saved = await savePage(await getDocsRepository(scope, defaultProjectRoot), lang, toStoredPageDoc(page));
+  const saved = await saveEditablePage(await getDocsRepository(scope, defaultProjectRoot), lang, page, { yooptaTransport: true });
 
   return toStudioPageDoc(saved);
 }
@@ -519,8 +512,16 @@ export async function postPage(
   const normalizedSlug = normalizeSlug(input.slug);
   const title = input.title.trim() || 'Untitled';
 
-  return savePage(await getDocsRepository(scope, defaultProjectRoot), lang, {
-    id: derivePageIdFromSlug(normalizedSlug),
+  const repository = await getDocsRepository(scope, defaultProjectRoot);
+  const id = derivePageIdFromSlug(normalizedSlug);
+  if (await loadPage(repository, lang, id)) {
+    throw new ValidationError(`Page "${id}" already exists.`, {
+      entity: 'page-doc', rule: 'page-id-unique-per-language',
+      remediation: 'Choose a slug with a different final segment.',
+    });
+  }
+  return savePage(repository, lang, {
+    id,
     lang,
     slug: normalizedSlug,
     title,
@@ -559,12 +560,8 @@ export async function putNavigation(
   scope: StudioProjectScope = {},
   defaultProjectRoot?: string,
 ): Promise<NavigationDoc> {
-  const repository = await getDocsRepository(scope, defaultProjectRoot);
-  const pages = await listPages(repository, lang);
-
-  return saveNavigation(repository, lang, navigation, {
-    existingPageIds: pages.map((page) => page.id),
-  });
+  const { config, paths } = await resolveProjectContract(scope, defaultProjectRoot);
+  return saveProjectNavigation(createNodeDocsRepository(paths.projectRoot), lang, navigation, config);
 }
 
 async function getApiSourceRepository(

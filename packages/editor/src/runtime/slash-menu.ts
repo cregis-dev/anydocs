@@ -33,7 +33,6 @@ import { useEditorRef } from '@udecode/plate/react';
 import {
   PLATE_BLOCKQUOTE,
   PLATE_CALLOUT,
-  PLATE_CODE_BLOCK,
   PLATE_DIVIDER,
   PLATE_HEADING,
   PLATE_IMAGE,
@@ -49,6 +48,7 @@ import {
   PLATE_TABLE_HEADER_CELL,
   PLATE_TABLE_ROW,
 } from '../converters/element-types.ts';
+import { codeBlockToPlate } from '../plugins/builtin/code-block.ts';
 
 // -----------------------------------------------------------------------------
 // Item catalogue
@@ -125,7 +125,7 @@ export const SLASH_MENU_ITEMS: ReadonlyArray<SlashMenuItem> = [
     label: 'Code block',
     description: 'Monospace code snippet',
     keywords: ['code', 'snippet', 'pre', '代码'],
-    createNode: () => ({ type: PLATE_CODE_BLOCK, children: emptyText() }),
+    createNode: () => codeBlockToPlate({ type: 'codeBlock', code: '' }),
   },
   {
     key: 'blockquote',
@@ -152,15 +152,15 @@ export const SLASH_MENU_ITEMS: ReadonlyArray<SlashMenuItem> = [
         {
           type: PLATE_TABLE_ROW,
           children: [
-            { type: PLATE_TABLE_HEADER_CELL, children: emptyText() },
-            { type: PLATE_TABLE_HEADER_CELL, children: emptyText() },
+            { type: PLATE_TABLE_HEADER_CELL, children: [{ type: PLATE_PARAGRAPH, children: emptyText() }] },
+            { type: PLATE_TABLE_HEADER_CELL, children: [{ type: PLATE_PARAGRAPH, children: emptyText() }] },
           ],
         },
         {
           type: PLATE_TABLE_ROW,
           children: [
-            { type: PLATE_TABLE_CELL, children: emptyText() },
-            { type: PLATE_TABLE_CELL, children: emptyText() },
+            { type: PLATE_TABLE_CELL, children: [{ type: PLATE_PARAGRAPH, children: emptyText() }] },
+            { type: PLATE_TABLE_CELL, children: [{ type: PLATE_PARAGRAPH, children: emptyText() }] },
           ],
         },
       ],
@@ -235,6 +235,19 @@ function nodeAtPath(editor: SlashEditor, path: number[]): SlashNode | null {
   return node ?? null;
 }
 
+// Plate wraps each line in a paragraph, but a table cell only supports inline
+// content. Check the entire path again at commit time in case the tree changed.
+const TABLE_NODES = new Set<string>([PLATE_TABLE, PLATE_TABLE_ROW, PLATE_TABLE_CELL, PLATE_TABLE_HEADER_CELL]);
+function isTablePath(editor: SlashEditor, path: number[]): boolean {
+  let node: SlashNode | undefined = { children: editor.children };
+  for (const index of path) {
+    node = node?.children?.[index];
+    if (!node) return false;
+    if (typeof node.type === 'string' && TABLE_NODES.has(node.type)) return true;
+  }
+  return false;
+}
+
 /**
  * Replaces the block at `at` (the trigger block holding the `/query` text) with
  * the item's node and places the caret at its start. `at` accepts a top-level
@@ -245,6 +258,7 @@ function nodeAtPath(editor: SlashEditor, path: number[]): SlashNode | null {
 export function applySlashItem(editorLike: unknown, at: number | number[], item: SlashMenuItem): void {
   const editor = editorLike as SlashEditor;
   const path = Array.isArray(at) ? at : [at];
+  if (isTablePath(editor, path)) return;
 
   // List-item trigger: a heading/code/etc. can't live as a list child, so lift
   // the new block to a top-level sibling right after the list (and drop the
@@ -475,7 +489,7 @@ export function SlashMenuController(): React.ReactElement | null {
         // e.g. an empty paragraph wrapped in a callout/quote — which is what
         // the top-level-only lookup missed.
         const blockPath = selection.anchor.path.slice(0, -1);
-        if (blockPath.length === 0) return;
+        if (blockPath.length === 0 || isTablePath(editor, blockPath)) return;
         const block = nodeAtPath(editor, blockPath);
         // Trigger from ANY empty text-container block, not just paragraphs —
         // pressing Enter at the end of a heading leaves the new block as a

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { filterPublicPageMetadata } from '../services/page-template-service.ts';
@@ -13,8 +13,14 @@ import type { NavItem, PageDoc, PageSeo } from '../types/docs.ts';
 import { loadPublishedOpenApiDocs } from './build-openapi-artifacts.ts';
 import { buildOpenApiReaderSearchChunks } from './openapi-search.ts';
 import type { BuildWorkflowPublishedSiteResult } from '../services/build-service.ts';
-import { createHeadingIdGenerator } from '../utils/heading-ids.ts';
-import { renderPageContent } from '../utils/render-page-content.ts';
+import type { ApiSourceDoc } from '../types/api-source.ts';
+import type { DocBlock } from '../types/content.ts';
+import { createHeadingIdGenerator, headingText } from '../utils/heading-ids.ts';
+import { renderBlockPlainText } from '../utils/canonical-render.ts';
+import { isVisibleTopNavItem } from '../utils/reader-links.ts';
+import { buildBreadcrumbsByPageId } from '../utils/reader-navigation.ts';
+import { readerMarkdownParts, readerPageMarkdown } from '../utils/reader-markdown.ts';
+import { resolvePublishedBody } from './page-body.ts';
 
 type ReaderSearchIndexDoc = {
   id: string;
@@ -201,44 +207,6 @@ function hashValue(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-function stripMarkdown(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<\/?[^>]+>/g, ' ')
-    .replace(/[*#>~]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function stripLeadingTitleHeading(markdown: string, title: string): string {
-  const lines = markdown.split('\n');
-  let index = 0;
-
-  while (index < lines.length && lines[index]?.trim() === '') {
-    index += 1;
-  }
-
-  const firstLine = lines[index]?.trim();
-  if (!firstLine) {
-    return markdown;
-  }
-
-  const expectedHeading = `# ${title.trim()}`;
-  if (firstLine !== expectedHeading) {
-    return markdown;
-  }
-
-  index += 1;
-  while (index < lines.length && lines[index]?.trim() === '') {
-    index += 1;
-  }
-
-  return lines.slice(index).join('\n');
-}
-
 function stripLeadingTitleText(plainText: string, title: string): string {
   const normalizedText = plainText.trim();
   const normalizedTitle = title.trim();
@@ -258,29 +226,6 @@ function stripLeadingTitleText(plainText: string, title: string): string {
   return normalizedText;
 }
 
-function walkNavItems(items: NavItem[], trail: string[], callback: (item: NavItem, trail: string[]) => void): void {
-  for (const item of items) {
-    callback(item, trail);
-
-    if (item.type === 'section' || item.type === 'folder') {
-      const nextTrail = item.title ? [...trail, item.title] : trail;
-      walkNavItems(item.children, nextTrail, callback);
-    }
-  }
-}
-
-function buildPageBreadcrumbs(items: NavItem[]): Map<string, string[]> {
-  const breadcrumbs = new Map<string, string[]>();
-
-  walkNavItems(items, [], (item, trail) => {
-    if (item.type === 'page') {
-      breadcrumbs.set(item.pageId, trail);
-    }
-  });
-
-  return breadcrumbs;
-}
-
 function countNavigationItems(items: NavItem[]): number {
   let count = 0;
 
@@ -292,20 +237,6 @@ function countNavigationItems(items: NavItem[]): number {
   }
 
   return count;
-}
-
-function getPageText(page: PageDoc) {
-  const derivedRender =
-    typeof page.render?.markdown === 'string' && typeof page.render?.plainText === 'string'
-      ? page.render
-      : renderPageContent(page.content);
-  const markdown = page.render?.markdown ?? derivedRender.markdown ?? '';
-  const plainText = page.render?.plainText ?? derivedRender.plainText ?? stripMarkdown(markdown);
-
-  return {
-    markdown,
-    plainText,
-  };
 }
 
 function buildLlmsTxt(contract: ProjectContract, siteArtifacts: BuildWorkflowPublishedSiteResult[]): string {
@@ -341,6 +272,8 @@ function buildLlmsFullTxt(
   contract: ProjectContract,
   siteArtifacts: BuildWorkflowPublishedSiteResult[],
   generatedAt: string,
+  plainTextByPage: ReadonlyMap<PageDoc, string>,
+  breadcrumbsByPage: ReadonlyMap<PageDoc, string[]>,
 ): string {
   const lines: string[] = [];
   lines.push('# Docs Full Export');
@@ -355,9 +288,9 @@ function buildLlmsFullTxt(
     lines.push('');
 
     for (const page of site.content.pages) {
-      const { plainText } = getPageText(page);
+      const plainText = plainTextByPage.get(page) ?? '';
       const body = stripLeadingTitleText(plainText, page.title) || plainText.trim() || page.title.trim();
-      const breadcrumbs = buildPageBreadcrumbs(site.content.navigation.items).get(page.id) ?? [];
+      const breadcrumbs = breadcrumbsByPage.get(page) ?? [];
 
       const pageUrl = contract.config.site.url
         ? `${contract.config.site.url.replace(/\/$/, '')}/${site.lang}/${page.slug}`
@@ -378,99 +311,50 @@ function buildLlmsFullTxt(
   return lines.join('\n').trimEnd();
 }
 
-function extractHeadingPlainText(source: string): string {
-  return stripMarkdown(source)
-    .replace(/_/g, ' ')
-    .replace(/\\([\\`*_[\]{}()#+.!-])/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+type SectionHeading = { depth: number; title: string; id: string };
+type SectionEvent = SectionHeading | { text: string };
 
-function getFenceDelimiter(line: string): string | null {
-  const trimmed = line.trim();
-  const match = /^(```+|~~~+)/.exec(trimmed);
-  return match?.[1] ?? null;
-}
-
-function closesFence(line: string, delimiter: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith(delimiter[0] ?? '')) {
-    return false;
-  }
-
-  const match = /^(```+|~~~+)/.exec(trimmed);
-  return Boolean(match && match[1] && match[1][0] === delimiter[0] && match[1].length >= delimiter.length);
-}
-
-function extractMarkdownSections(markdown: string, title: string): SearchSection[] {
-  const normalized = stripLeadingTitleHeading(markdown, title).replace(/\r\n/g, '\n').trim();
-  if (!normalized) {
-    return [];
-  }
-
-  const sections: SearchSection[] = [];
-  const headingStack: Array<{ depth: number; title: string }> = [];
-  const nextHeadingId = createHeadingIdGenerator();
-  const lines = normalized.split('\n');
-  let currentHeadingPath: string[] = [];
-  let currentHeadingId = '';
-  let currentLines: string[] = [];
-  let activeFenceDelimiter: string | null = null;
-
-  const flushCurrent = () => {
-    const text = stripMarkdown(currentLines.join('\n'));
-    if (!text) {
-      return;
+// Allocate ids for every visible heading, even when the next heading
+// immediately follows it. Formatting/escaping in exports must not change ids.
+function* canonicalSectionEvents(blocks: DocBlock[], pageTitle: string, texts: string[]): Generator<SectionEvent> {
+  const nextId = createHeadingIdGenerator();
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === 'heading') {
+      const title = headingText(block.children);
+      if (!index && block.level === 1 && title === pageTitle.trim()) continue;
+      yield { depth: block.level, title, id: nextId(title) };
+    } else {
+      yield { text: texts[index] };
     }
+  }
+}
 
-    sections.push({
-      headingPath: [...currentHeadingPath],
-      headingId: currentHeadingId,
-      text,
-    });
+function buildSections(events: Iterable<SectionEvent>): SearchSection[] {
+  const sections: SearchSection[] = [];
+  const stack: SectionHeading[] = [];
+  let lines: string[] = [];
+  const flush = () => {
+    const text = lines.join(' ').trim();
+    if (text) {
+      sections.push({
+        headingPath: stack.map((entry) => entry.title),
+        headingId: stack.at(-1)?.id ?? '',
+        text,
+      });
+    }
+    lines = [];
   };
 
-  for (const line of lines) {
-    const fenceDelimiter = getFenceDelimiter(line);
-    if (activeFenceDelimiter) {
-      currentLines.push(line);
-      if (fenceDelimiter && closesFence(line, activeFenceDelimiter)) {
-        activeFenceDelimiter = null;
-      }
-      continue;
+  for (const event of events) {
+    if ('text' in event) {
+      if (event.text) lines.push(event.text);
+    } else {
+      flush();
+      while (stack.length && stack[stack.length - 1].depth >= event.depth) stack.pop();
+      stack.push(event);
     }
-
-    if (fenceDelimiter) {
-      activeFenceDelimiter = fenceDelimiter;
-      currentLines.push(line);
-      continue;
-    }
-
-    const headingMatch = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
-    if (!headingMatch) {
-      currentLines.push(line);
-      continue;
-    }
-
-    flushCurrent();
-    currentLines = [];
-
-    const depth = headingMatch[1].length;
-    const headingTitle = extractHeadingPlainText(headingMatch[2]);
-    if (!headingTitle) {
-      currentLines.push(line);
-      continue;
-    }
-    const headingId = nextHeadingId(headingTitle);
-    while (headingStack.length > 0 && headingStack[headingStack.length - 1]!.depth >= depth) {
-      headingStack.pop();
-    }
-    headingStack.push({ depth, title: headingTitle });
-    currentHeadingPath = headingStack.map((entry) => entry.title);
-    currentHeadingId = headingId;
   }
-
-  flushCurrent();
+  flush();
   return sections;
 }
 
@@ -515,23 +399,25 @@ function splitChunkText(
   return chunks;
 }
 
-function getSearchSections(page: PageDoc): SearchSection[] {
-  const { markdown, plainText } = getPageText(page);
-  const sectionCandidates = extractMarkdownSections(markdown, page.title);
-  if (sectionCandidates.length > 0) {
-    return sectionCandidates;
+function readPageText(page: PageDoc) {
+  const body = resolvePublishedBody(page);
+  let plainText = '';
+  let sections: SearchSection[] = [];
+  if (body.kind === 'document') {
+    const texts = body.content.blocks.map(renderBlockPlainText).map((value) => value.trim());
+    plainText = texts.filter(Boolean).join('\n\n');
+    sections = buildSections(canonicalSectionEvents(body.content.blocks, page.title, texts));
+  } else if (body.kind === 'markdown') {
+    const parts = readerMarkdownParts(readerPageMarkdown(body.markdown, page.title));
+    plainText = parts.map((part) => 'text' in part ? part.text : part.title).join('\n\n');
+    sections = buildSections(parts);
   }
 
-  const fallbackText = stripLeadingTitleText(plainText, page.title) || plainText.trim() || page.title.trim();
-  return fallbackText
-    ? [
-        {
-          headingPath: [],
-          headingId: '',
-          text: fallbackText,
-        },
-      ]
-    : [];
+  if (!sections.length) {
+    const text = stripLeadingTitleText(plainText, page.title) || plainText.trim() || page.title.trim();
+    if (text) sections.push({ headingPath: [], headingId: '', text });
+  }
+  return { plainText, sections };
 }
 
 function buildPageHash(
@@ -539,9 +425,8 @@ function buildPageHash(
   site: BuildWorkflowPublishedSiteResult,
   page: PageDoc,
   breadcrumbs: string[],
+  plainText: string,
 ): string {
-  const { plainText } = getPageText(page);
-
   return hashValue({
     projectId,
     lang: site.lang,
@@ -597,7 +482,7 @@ function buildChunkHash(input: {
 }
 
 function toReaderSearchDocs(
-  site: BuildWorkflowPublishedSiteResult,
+  site: SearchSite,
   page: PageDoc,
   breadcrumbs: string[],
   sections: SearchSection[],
@@ -620,15 +505,15 @@ function toReaderSearchDocs(
 
 // Builds chunk docs from pre-computed sections so callers that need multiple
 // chunk variants (e.g. MCP chunks vs reader-search chunks) can share the
-// expensive `getSearchSections` work — see `writePublishedArtifacts`.
+// expensive `readPageText` work — see `writePublishedArtifacts`.
 //
-// `getSearchSections` already guarantees at least one section for any page
+// `readPageText` already guarantees at least one section for any page
 // with a non-empty title via its plain-text fallback, so this function does
 // not need a degenerate empty-page fallback path. AC5 (every published page
-// produces at least one chunk) is enforced upstream by `getSearchSections`.
+// produces at least one chunk) is enforced upstream by `readPageText`.
 function buildChunkDocsFromSections(
   projectId: string,
-  site: BuildWorkflowPublishedSiteResult,
+  site: SearchSite,
   page: PageDoc,
   breadcrumbs: string[],
   sections: SearchSection[],
@@ -722,7 +607,7 @@ function serializeThemeMetadata(theme: ProjectContract['config']['site']['theme'
 
 function serializeSiteNavigationMetadata(navigation: ProjectContract['config']['site']['navigation']) {
   return {
-    ...(navigation?.topNav ? { topNav: navigation.topNav } : {}),
+    ...(navigation?.topNav ? { topNav: navigation.topNav.filter(isVisibleTopNavItem) } : {}),
   } satisfies SerializedSiteNavigationMetadata;
 }
 
@@ -770,9 +655,103 @@ async function cleanupLegacyLanguageArtifacts(
   }
 }
 
+type SearchSite = Pick<BuildWorkflowPublishedSiteResult, 'lang' | 'content'>;
+
+// Static export and live preview share the same approved pages, heading IDs,
+// breadcrumbs and chunking. Preview requests never write build artifacts.
+export function preparePublishedSearch(
+  contract: ProjectContract,
+  site: SearchSite,
+  generatedAt = new Date().toISOString(),
+  plainTextByPage = new Map<PageDoc, string>(),
+  breadcrumbsByPage = new Map<PageDoc, string[]>(),
+) {
+  const breadcrumbsById = buildBreadcrumbsByPageId(
+    site.content.navigation,
+    contract.config.site.theme.id === 'classic-docs' ? site.content.pages : undefined,
+  );
+
+  const pageSections = new Map<string, SearchSection[]>();
+  for (const page of site.content.pages) {
+    const { plainText, sections } = readPageText(page);
+    plainTextByPage.set(page, plainText);
+    breadcrumbsByPage.set(page, breadcrumbsById.get(page.id) ?? []);
+    pageSections.set(page.id, sections);
+  }
+  const sectionsFor = (page: PageDoc): SearchSection[] => pageSections.get(page.id) ?? [];
+
+  function legacyIndex() {
+    return {
+      projectId: contract.config.projectId,
+      lang: site.lang,
+      generatedAt,
+      docs: site.content.pages.flatMap((page) =>
+        toReaderSearchDocs(site, page, breadcrumbsById.get(page.id) ?? [], sectionsFor(page))
+      ),
+    };
+  }
+
+  function findIndex(apiChunks: ReturnType<typeof buildOpenApiReaderSearchChunks>) {
+    const readerSearchChunkDocs = site.content.pages.flatMap((page) =>
+      buildChunkDocsFromSections(
+        contract.config.projectId,
+        site,
+        page,
+        breadcrumbsById.get(page.id) ?? [],
+        sectionsFor(page),
+        {
+          maxChars: READER_SEARCH_CHUNK_MAX_CHARS,
+          overlapChars: READER_SEARCH_CHUNK_OVERLAP_CHARS,
+        },
+      )
+    );
+    return buildReaderSearchFindArtifact({
+      projectId: contract.config.projectId,
+      lang: site.lang,
+      generatedAt,
+      chunks: [...readerSearchChunkDocs, ...apiChunks],
+    });
+  }
+
+  return { legacyIndex, findIndex, breadcrumbsById, sectionsFor };
+}
+
+type ApiChunks = ReturnType<typeof buildOpenApiReaderSearchChunks>;
+
+// Resolve local sources live. A browser request must never trigger a second
+// network fetch. Only reuse the CLI's public operation text for the exact
+// remote source that is still published in the active project and language.
+export async function loadPreviewApiChunks(
+  contract: ProjectContract, lang: ApiSourceDoc['lang'], previewSearchRoot?: string,
+): Promise<ApiChunks> {
+  const remoteSources = new Map<string, ApiSourceDoc>();
+  const local = await loadPublishedOpenApiDocs(contract, { readerRoutes: true, lang, remoteSources, localOnly: true });
+  const chunks = local.flatMap(buildOpenApiReaderSearchChunks);
+  if (!remoteSources.size || !previewSearchRoot) return chunks;
+
+  const { projectId } = contract.config;
+  try {
+    const file = path.join(previewSearchRoot, `operations.${lang}.json`);
+    const snapshot = JSON.parse(await readFile(file, 'utf8'));
+    if (snapshot.projectId !== projectId || snapshot.lang !== lang) return chunks;
+    for (const source of remoteSources.values()) {
+      const saved = snapshot.previewApiChunks?.[hashValue([contract.paths.projectRoot, projectId, source])];
+      if (!Array.isArray(saved)) continue;
+      for (const item of saved) {
+        if (typeof item?.id === 'string' && item.id.startsWith(`reference:${source.id}:`) &&
+            item.pageId === item.id && item.href?.startsWith(`/${lang}/reference/`)) chunks.push(item);
+      }
+    }
+  } catch {
+    // A missing or corrupt startup file cannot authorize old results.
+  }
+  return chunks;
+}
+
 export async function writePublishedArtifacts(
   contract: ProjectContract,
   siteArtifacts: BuildWorkflowPublishedSiteResult[],
+  options: { previewSearchRoot?: string } = {},
 ): Promise<void> {
   const generatedAt = new Date().toISOString();
   const enabledLanguages = new Set(siteArtifacts.map((entry) => entry.lang));
@@ -784,32 +763,32 @@ export async function writePublishedArtifacts(
   await cleanupLegacyLanguageArtifacts(outputRoot, contract.paths.machineReadableRoot, enabledLanguages);
 
   // 把 published OpenAPI operation 并入 reader 搜索索引（深链到独立 operation 页）。
-  const openApiSearchChunksByLang = new Map<string, ReturnType<typeof buildOpenApiReaderSearchChunks>>();
-  for (const doc of await loadPublishedOpenApiDocs(contract)) {
+  const openApiSearchChunksByLang = new Map<string, ApiChunks>();
+  const remoteSources = options.previewSearchRoot ? new Map<string, ApiSourceDoc>() : undefined;
+  const remoteChunks = new Map<string, Record<string, ApiChunks>>();
+  for (const doc of await loadPublishedOpenApiDocs(contract, { readerRoutes: true, remoteSources })) {
+    const chunks = buildOpenApiReaderSearchChunks(doc);
     const existing = openApiSearchChunksByLang.get(doc.lang) ?? [];
-    openApiSearchChunksByLang.set(doc.lang, [...existing, ...buildOpenApiReaderSearchChunks(doc)]);
+    openApiSearchChunksByLang.set(doc.lang, [...existing, ...chunks]);
+    const source = remoteSources?.get(doc.sourceId);
+    if (source) {
+      const bySource = remoteChunks.get(doc.lang) ?? {};
+      bySource[hashValue([contract.paths.projectRoot, contract.config.projectId, source])] = chunks;
+      remoteChunks.set(doc.lang, bySource);
+    }
   }
 
+  // Derive each approved body once per build. Reuse its text for search,
+  // machine-readable chunks, page hashes and the full plain-text export.
+  const plainTextByPage = new Map<PageDoc, string>();
+  const breadcrumbsByPage = new Map<PageDoc, string[]>();
   for (const site of siteArtifacts) {
-    const breadcrumbsById = buildPageBreadcrumbs(site.content.navigation.items);
     const languagePaths = contract.paths.languageRoots[site.lang];
-
-    // Compute heading-aware sections once per page so MCP chunks and reader-
-    // search chunks share the same `renderPageContent` + markdown parse work.
-    // Previously each page was parsed twice — once per chunk-size variant.
-    const pageSections = new Map<string, SearchSection[]>();
-    for (const page of site.content.pages) {
-      pageSections.set(page.id, getSearchSections(page));
-    }
-    const sectionsFor = (page: PageDoc): SearchSection[] => pageSections.get(page.id) ?? [];
-
-    const searchIndex = {
-      lang: site.lang,
-      generatedAt,
-      docs: site.content.pages.flatMap((page) =>
-        toReaderSearchDocs(site, page, breadcrumbsById.get(page.id) ?? [], sectionsFor(page))
-      ),
-    };
+    const { legacyIndex, findIndex, breadcrumbsById, sectionsFor } = preparePublishedSearch(
+      contract, site, generatedAt, plainTextByPage, breadcrumbsByPage,
+    );
+    const searchIndex = legacyIndex();
+    const searchFindArtifact = findIndex(openApiSearchChunksByLang.get(site.lang) ?? []);
     const navigationArtifact = {
       lang: site.lang,
       version: site.content.navigation.version,
@@ -824,25 +803,6 @@ export async function writePublishedArtifacts(
         sectionsFor(page),
       )
     );
-    const readerSearchChunkDocs = site.content.pages.flatMap((page) =>
-      buildChunkDocsFromSections(
-        contract.config.projectId,
-        site,
-        page,
-        breadcrumbsById.get(page.id) ?? [],
-        sectionsFor(page),
-        {
-          maxChars: READER_SEARCH_CHUNK_MAX_CHARS,
-          overlapChars: READER_SEARCH_CHUNK_OVERLAP_CHARS,
-        },
-      )
-    );
-    const searchFindArtifact = buildReaderSearchFindArtifact({
-      projectId: contract.config.projectId,
-      lang: site.lang,
-      generatedAt,
-      chunks: [...readerSearchChunkDocs, ...(openApiSearchChunksByLang.get(site.lang) ?? [])],
-    });
     const chunkArtifact = {
       lang: site.lang,
       generatedAt,
@@ -877,13 +837,19 @@ export async function writePublishedArtifacts(
           updatedAt: page.updatedAt ?? null,
           breadcrumbs,
           navPath: breadcrumbs,
-          pageHash: buildPageHash(contract.config.projectId, site, page, breadcrumbs),
+          pageHash: buildPageHash(contract.config.projectId, site, page, breadcrumbs, plainTextByPage.get(page) ?? ''),
         };
       }),
     };
 
     await writeJson(languagePaths.searchIndexFile, searchIndex);
     await writeJson(path.join(outputRoot, `search-find.${site.lang}.json`), searchFindArtifact);
+    const previewApiChunks = remoteChunks.get(site.lang);
+    if (options.previewSearchRoot && previewApiChunks) {
+      await writeJson(path.join(options.previewSearchRoot, `operations.${site.lang}.json`), {
+        projectId: contract.config.projectId, lang: site.lang, previewApiChunks,
+      });
+    }
     await writeJson(path.join(contract.paths.machineReadableRoot, `navigation.${site.lang}.json`), navigationArtifact);
     await writeJson(path.join(contract.paths.machineReadableRoot, `pages.${site.lang}.json`), pagesArtifact);
     await writeJson(path.join(contract.paths.machineReadableRoot, `chunks.${site.lang}.json`), chunkArtifact);
@@ -917,7 +883,7 @@ export async function writePublishedArtifacts(
 
   const llms = buildLlmsTxt(contract, siteArtifacts);
   await writeText(contract.paths.llmsFile, llms);
-  const llmsFull = buildLlmsFullTxt(contract, siteArtifacts, generatedAt);
+  const llmsFull = buildLlmsFullTxt(contract, siteArtifacts, generatedAt, plainTextByPage, breadcrumbsByPage);
   await writeText(path.join(outputRoot, 'llms-full.txt'), llmsFull);
 
   // Generate build manifest
